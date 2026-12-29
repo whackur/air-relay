@@ -1,0 +1,24 @@
+plugins { id 'com.android.application' }
+
+layout.buildDirectory.set(rootProject.layout.buildDirectory.dir('app'))
+android {
+    namespace = 'com.whackur.airrelay'
+    compileSdk { version = release(36) { minorApiLevel = 1 } }
+    buildToolsVersion = '36.0.0'
+    defaultConfig {
+        applicationId = 'com.whackur.airrelay'
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 4
+        versionName = '1.2'
+    }
+    sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/pcAssets').get().asFile)
+}
+
+def syncPcCert = tasks.register('syncPcCert', Copy) {
+    def cert = rootProject.file('../pc-cert.pem')
+    inputs.file(cert)
+    from(cert)
+    into(layout.buildDirectory.dir('generated/pcAssets'))
+}
+tasks.named('preBuild').configure { dependsOn(syncPcCert) }
