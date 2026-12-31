@@ -25,14 +25,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub fn autofill(manual: bool, candidates: &[Ipv4Addr]) -> Option<String> {
-    if manual {
-        None
-    } else if let [ip] = candidates {
-        Some(ip.to_string())
-    } else {
-        Some(String::new())
-    }
+/// Keeps the current choice while it is still listed; otherwise only a sole candidate is chosen.
+pub fn pick(current: Option<Ipv4Addr>, candidates: &[Ipv4Addr]) -> Option<usize> {
+    candidates
+        .iter()
+        .position(|ip| Some(*ip) == current)
+        .or((candidates.len() == 1).then_some(0))
 }
 
 // On Windows the adapter prefix list can start with a host route. Use OnLinkPrefixLength.
@@ -165,13 +163,14 @@ mod tests {
     }
 
     #[test]
-    fn only_fill_unedited_single_result() {
+    fn picks_sole_phone_and_keeps_choice() {
         let a = Ipv4Addr::new(10, 0, 0, 1);
         let b = Ipv4Addr::new(10, 0, 0, 2);
-        assert_eq!(autofill(false, &[a]), Some(a.to_string()));
-        assert_eq!(autofill(false, &[a, b]), Some(String::new()));
-        assert_eq!(autofill(true, &[b]), None);
-        assert_eq!(autofill(true, &[]), None);
+        assert_eq!(pick(None, &[a]), Some(0));
+        assert_eq!(pick(None, &[a, b]), None);
+        assert_eq!(pick(Some(b), &[a, b]), Some(1));
+        assert_eq!(pick(Some(b), &[a]), Some(0));
+        assert_eq!(pick(Some(a), &[]), None);
     }
     #[test]
     fn cancelled_scan_never_sends() {

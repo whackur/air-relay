@@ -391,7 +391,8 @@ fn open(ip: Ipv4Addr, code: &str, store: &Memory, stop: &AtomicBool) -> ResultBo
     )?;
     cfg.alpn_protocols = vec![ALPN.to_vec()];
     let timeout = Duration::from_secs(3);
-    let tcp = TcpStream::connect_timeout(&(ip, 49382).into(), timeout)?;
+    let tcp = TcpStream::connect_timeout(&(ip, 49382).into(), timeout)
+        .map_err(|_| "휴대폰이 응답하지 않습니다. 휴대폰에서 시작을 눌렀는지 확인하세요.")?;
     tcp.set_read_timeout(Some(timeout))?;
     tcp.set_write_timeout(Some(timeout))?;
     let mut tls = rustls::StreamOwned::new(rustls::ServerConnection::new(Arc::new(cfg))?, tcp);
