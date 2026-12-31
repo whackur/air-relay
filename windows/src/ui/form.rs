@@ -45,6 +45,8 @@ pub struct Form {
     pub slider: nwg::TrackBar,
     pub reset: nwg::Button,
     pub mute: nwg::Button,
+    pub noise: nwg::CheckBox,
+    noise_hint: nwg::Label,
     pub timer: nwg::AnimationTimer,
     phone_caption: nwg::Label,
     code_caption: nwg::Label,
@@ -91,6 +93,9 @@ impl Form {
             reset: button(win, (368, 496), (119, 36), "")?,
             mute: button(win, (499, 496), (125, 36), "")?,
 
+            noise: check_box(win, (24, 546), (160, 28))?,
+            noise_hint: label(win, (190, 550), (434, 26), "")?,
+
             timer: timer(win)?,
             phone_caption: label(win, (24, 101), (100, 26), "")?,
             code_caption: label(win, (24, 149), (100, 26), "")?,
@@ -118,6 +123,7 @@ impl Form {
             (&self.no_code, t.code_unneeded),
             (&self.wave_caption, t.wave),
             (&self.volume_hint, t.volume_hint),
+            (&self.noise_hint, t.noise_hint),
         ] {
             label.set_text(text);
         }
@@ -128,6 +134,7 @@ impl Form {
         ] {
             button.set_text(text);
         }
+        self.noise.set_text(t.noise);
         Ok(())
     }
     pub fn show_volume(&self, t: &Text, percent: usize) {
@@ -163,7 +170,7 @@ pub fn set_font(window: &nwg::Window, family: &str, size: u32, weight: u32) -> B
 fn window() -> Built<nwg::Window> {
     let mut v = nwg::Window::default();
     nwg::Window::builder()
-        .size((648, 552))
+        .size((648, 592))
         .flags(nwg::WindowFlags::WINDOW | nwg::WindowFlags::MINIMIZE_BOX)
         .build(&mut v)?;
     Ok(v)
@@ -190,6 +197,16 @@ pub fn button(
         .position(at)
         .size(size)
         .text(text)
+        .build(&mut v)?;
+    Ok(v)
+}
+pub fn check_box(win: &nwg::Window, at: (i32, i32), size: (i32, i32)) -> Built<nwg::CheckBox> {
+    let mut v = nwg::CheckBox::default();
+    nwg::CheckBox::builder()
+        .parent(win)
+        .position(at)
+        .size(size)
+        .text("")
         .build(&mut v)?;
     Ok(v)
 }

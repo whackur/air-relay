@@ -1,6 +1,6 @@
 //! The settings window opened by the gear button.
 use super::{
-    form::{button, label, set_font, Built},
+    form::{button, check_box, label, set_font, Built},
     text::{Language, Text},
 };
 use native_windows_gui as nwg;
@@ -36,8 +36,8 @@ impl Options {
         Ok(Self {
             caption: label(win, (24, 24), (100, 26), "")?,
             language,
-            autostart: check_box(win, 66)?,
-            close_to_tray: check_box(win, 102)?,
+            autostart: check_box(win, (24, 66), (352, 28))?,
+            close_to_tray: check_box(win, (24, 102), (352, 28))?,
             close: button(win, (268, 154), (108, 36), "")?,
             window,
         })
@@ -68,15 +68,4 @@ impl Options {
         self.window.set_visible(true);
         self.language.set_focus();
     }
-}
-
-fn check_box(win: &nwg::Window, y: i32) -> Built<nwg::CheckBox> {
-    let mut v = nwg::CheckBox::default();
-    nwg::CheckBox::builder()
-        .parent(win)
-        .position((24, y))
-        .size((352, 28))
-        .text("")
-        .build(&mut v)?;
-    Ok(v)
 }

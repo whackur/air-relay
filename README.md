@@ -33,6 +33,8 @@ Windows에서 OpenSSL을 PATH에 두고 PowerShell에서 `./setup.ps1`을 실행
 
 처음에는 양쪽 모두 100%로 두고 평소 목소리로 말합니다. 휴대폰은 송신 음량, PC는 가상 마이크로 보내는 음량을 조절하므로 두 배율이 곱해집니다. 휴대폰에서 이미 소리가 깨지면 PC에서 줄여도 복원되지 않습니다. 휴대폰 음량부터 낮추세요. 전송 자체를 끝내려면 음소거가 아닌 종료를 누릅니다.
 
+**노이즈 제거**를 켜면 PC가 받은 소리에서 키보드나 선풍기 같은 주변 소리를 줄입니다. 연결 중에도 켜고 끌 수 있고 약 10 ms가 더 걸립니다. 옆 사람 목소리는 잘 지우지 못합니다. 브라우저나 통화 앱의 잡음 제거와 함께 쓰면 목소리가 뭉개질 수 있으니 한쪽만 켜세요. RNNoise를 옮긴 [nnnoiseless](https://github.com/jneem/nnnoiseless)(BSD-3-Clause)를 사용하므로 실행 파일을 배포할 때는 해당 라이선스 고지를 함께 넣어야 합니다.
+
 ## 통합 테스트
 
 VB-CABLE을 사용하는 다른 프로그램의 녹음과 통화를 먼저 중지하세요. 루트에서 `uv run --no-project --with numpy --with sounddevice python tests/cable.py`를 실행합니다. JVM에서 Android 송신 코드를 사용해 950 Hz 시험음을 로컬 TLS로 보내고 Rust 수신기와 실제 CABLE Output을 거친 양쪽 채널을 검사합니다. 실기기의 Wi-Fi나 마이크 권한을 검증하는 테스트는 아닙니다.

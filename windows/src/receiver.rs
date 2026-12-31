@@ -2,6 +2,7 @@
 use crate::{
     audio::{self, Render, FRAME_BYTES, SAMPLE_RATE},
     connection::{open, parse_address, valid_code},
+    noise::NoiseFilter,
     Memory, Problem, ResultBox,
 };
 use cpal::{
@@ -60,6 +61,7 @@ pub fn receive(
         buffer_size: cpal::BufferSize::Default,
     };
     let buffer = Arc::new(Mutex::new(audio::queue()));
+    let controls = render.controls();
     let q = buffer.clone();
     let failed = Arc::new(AtomicBool::new(false));
     let flag = failed.clone();
@@ -78,19 +80,25 @@ pub fn receive(
         None,
     )?;
     stream.play()?;
+    let mut filter = NoiseFilter::default();
+    let mut enqueue = |frame: &[u8; FRAME_BYTES]| {
+        let mut samples = audio::decode(frame);
+        filter.apply(&mut samples, controls.denoising());
+        audio::push(&mut buffer.lock().unwrap(), &samples);
+    };
     let mut frame = [0; FRAME_BYTES];
     tls.read_exact(&mut frame)?;
     if stop.load(Ordering::Relaxed) {
         return Ok(());
     }
-    audio::push(&mut buffer.lock().unwrap(), &frame);
+    enqueue(&frame);
     connected(store.save(ip).is_ok());
     while !stop.load(Ordering::Relaxed) {
         if failed.load(Ordering::Relaxed) {
             return Err(Problem::DeviceLost.into());
         }
         tls.read_exact(&mut frame)?;
-        audio::push(&mut buffer.lock().unwrap(), &frame);
+        enqueue(&frame);
     }
     Ok(())
 }

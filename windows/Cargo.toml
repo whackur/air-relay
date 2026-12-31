@@ -12,6 +12,7 @@ if-addrs = "0.16"
 rtrb = "0.4"
 ring = "0.17"
 winreg = "0.56"
+nnnoiseless = { version = "0.5.2", default-features = false }
 
 [build-dependencies]
 winresource = "0.1"

@@ -81,6 +81,9 @@ impl App {
         };
         app.translate()?;
         app.show_settings();
+        let denoise = app.settings.as_ref().is_some_and(Settings::noise_removal);
+        app.form.noise.set_check_state(state(denoise));
+        app.controls.denoise(denoise);
         Ok(app)
     }
     pub fn start(&self, in_tray: bool) {
@@ -131,6 +134,7 @@ impl App {
                 self.save_settings();
             }
             OnComboxBoxSelection if handle == o.language.handle => self.choose_language(),
+            OnButtonClick if handle == f.noise.handle => self.toggle_noise(),
             OnButtonClick if handle == f.mute.handle => self.toggle_mute(),
             OnButtonClick if handle == f.reset.handle => {
                 f.slider.set_pos(form::VOLUME_DEFAULT);
@@ -296,6 +300,13 @@ impl App {
         self.controls.mute(muted);
         self.show_mute();
     }
+    fn toggle_noise(&self) {
+        let on = checked(&self.form.noise);
+        self.controls.denoise(on);
+        if let Some(Err(_)) = self.settings.as_ref().map(|s| s.set_noise_removal(on)) {
+            self.notify(Notice::SettingsFailed);
+        }
+    }
     fn apply_volume(&self) {
         let percent = self.form.slider.pos();
         self.controls.volume(percent);
@@ -393,11 +404,7 @@ impl App {
             ),
         ] {
             check.set_enabled(on.is_some());
-            check.set_check_state(if on == Some(true) {
-                nwg::CheckBoxState::Checked
-            } else {
-                nwg::CheckBoxState::Unchecked
-            });
+            check.set_check_state(state(on == Some(true)));
         }
     }
     fn save_settings(&self) {
@@ -405,7 +412,6 @@ impl App {
         let Some(settings) = &self.settings else {
             return;
         };
-        let checked = |v: &nwg::CheckBox| v.check_state() == nwg::CheckBoxState::Checked;
         let (autostart, close_to_tray) = (checked(&f.autostart), checked(&f.close_to_tray));
         let mut saved = Ok(());
         if autostart != settings.autostart() {
@@ -521,6 +527,17 @@ impl App {
     }
 }
 
+fn checked(v: &nwg::CheckBox) -> bool {
+    v.check_state() == nwg::CheckBoxState::Checked
+}
+fn state(on: bool) -> nwg::CheckBoxState {
+    if on {
+        nwg::CheckBoxState::Checked
+    } else {
+        nwg::CheckBoxState::Unchecked
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{super::settings::tests::Sandbox, *};
@@ -548,6 +565,12 @@ mod tests {
         o.autostart.set_check_state(nwg::CheckBoxState::Checked);
         send(OnButtonClick, o.autostart.handle);
         assert_eq!(options(), (true, true));
+        f.noise.set_check_state(nwg::CheckBoxState::Checked);
+        send(OnButtonClick, f.noise.handle);
+        assert!(sandbox.settings().noise_removal());
+        let restarted = App::new(None, Some(sandbox.settings())).unwrap();
+        assert!(checked(&restarted.form.noise));
+        drop(restarted);
         send(OnButtonClick, f.edit.handle);
         for (addr, code, usable) in [
             ("", "", false),

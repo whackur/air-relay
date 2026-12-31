@@ -2,6 +2,7 @@ pub mod audio;
 mod connection;
 pub mod discovery;
 mod memory;
+pub mod noise;
 mod problem;
 mod receiver;
 

@@ -8,6 +8,7 @@ pub const TRAY_FLAG: &str = "--tray";
 const NAME: &str = "Air Relay";
 const OPTIONS: &str = r"Software\Air Relay";
 const CLOSE_TO_TRAY: &str = "CloseToTray";
+const NOISE_REMOVAL: &str = "NoiseRemoval";
 const LANGUAGE: &str = "Language";
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 /// Task Manager keeps its own switch here; an odd first byte means disabled.
@@ -37,14 +38,26 @@ impl Settings {
     }
 
     pub fn close_to_tray(&self) -> bool {
-        self.root
-            .open_subkey(OPTIONS)
-            .and_then(|key| key.get_value::<u32, _>(CLOSE_TO_TRAY))
-            .is_ok_and(|v| v != 0)
+        self.flag(CLOSE_TO_TRAY)
     }
     pub fn set_close_to_tray(&self, on: bool) -> io::Result<()> {
+        self.set_flag(CLOSE_TO_TRAY, on)
+    }
+    pub fn noise_removal(&self) -> bool {
+        self.flag(NOISE_REMOVAL)
+    }
+    pub fn set_noise_removal(&self, on: bool) -> io::Result<()> {
+        self.set_flag(NOISE_REMOVAL, on)
+    }
+    fn flag(&self, name: &str) -> bool {
+        self.root
+            .open_subkey(OPTIONS)
+            .and_then(|key| key.get_value::<u32, _>(name))
+            .is_ok_and(|v| v != 0)
+    }
+    fn set_flag(&self, name: &str, on: bool) -> io::Result<()> {
         let (key, _) = self.root.create_subkey(OPTIONS)?;
-        key.set_value(CLOSE_TO_TRAY, &u32::from(on))
+        key.set_value(name, &u32::from(on))
     }
 
     /// Whether Windows will really start this copy of the program.
@@ -114,10 +127,11 @@ pub mod tests {
     fn options_are_off_until_enabled() {
         let sandbox = Sandbox::new("options");
         let s = sandbox.settings();
-        assert!(!s.close_to_tray() && !s.autostart());
+        assert!(!s.close_to_tray() && !s.noise_removal() && !s.autostart());
         s.set_autostart(false).unwrap();
         for on in [true, false] {
             s.set_close_to_tray(on).unwrap();
+            s.set_noise_removal(on).unwrap();
             s.set_autostart(on).unwrap();
             assert_eq!((s.close_to_tray(), s.autostart()), (on, on));
         }
