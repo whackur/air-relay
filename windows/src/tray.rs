@@ -1,54 +1,43 @@
 use native_windows_gui as nwg;
 use std::cell::RefCell;
+use winapi::um::libloaderapi::GetModuleHandleW;
 use winapi::um::shellapi::{Shell_NotifyIconW, NIM_MODIFY, NOTIFYICONDATAW};
-use winapi::um::winuser::{CreateIcon, RegisterWindowMessageW, SetForegroundWindow};
+use winapi::um::winuser::{
+    GetSystemMetrics, LoadImageW, RegisterWindowMessageW, SendMessageW, SetForegroundWindow,
+    ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_SHARED, MAKEINTRESOURCEW, SM_CXICON, SM_CXSMICON,
+    SM_CYICON, SM_CYSMICON, WM_SETICON,
+};
 
-const SIZE: usize = 32;
-const NAVY: u32 = 0xff101e30;
-const GREEN: u32 = 0xff45e0bc;
-
-/// Microphone on a round background, top-down ARGB.
-fn pixels() -> Vec<u32> {
-    let mut image = vec![0; SIZE * SIZE];
-    for (i, pixel) in image.iter_mut().enumerate() {
-        let x = (i % SIZE) as f32 - 15.5;
-        let y = (i / SIZE) as f32 - 15.5;
-        // Distance to a vertical capsule centred on the icon.
-        let capsule = x.hypot(y - y.clamp(-6., 0.));
-        let holder = y >= 0. && (7. ..=9.).contains(&x.hypot(y));
-        let stand = x.abs() < 1.5 && (8. ..12.).contains(&y);
-        *pixel = if capsule <= 4.5 || holder || stand {
-            GREEN
-        } else if x.hypot(y) <= 16. {
-            NAVY
-        } else {
-            0
-        };
-    }
-    image
-}
-
-fn icon() -> nwg::Icon {
-    let image = pixels();
-    let mask: Vec<u8> = image
-        .chunks(8)
-        .map(|row| row.iter().fold(0, |m, p| m << 1 | u8::from(*p == 0)))
-        .collect();
+/// Loads the icon embedded by build.rs at the size Windows asks for.
+fn icon(width: i32, height: i32) -> nwg::Icon {
     let mut icon = nwg::Icon::default();
-    // Lives until the process exits; both buffers are copied by the call.
+    // Shared icons are owned by the system and live as long as the process.
     icon.handle = unsafe {
-        CreateIcon(
-            std::ptr::null_mut(),
-            SIZE as i32,
-            SIZE as i32,
-            1,
-            32,
-            mask.as_ptr(),
-            image.as_ptr().cast(),
+        LoadImageW(
+            GetModuleHandleW(std::ptr::null()),
+            MAKEINTRESOURCEW(1),
+            IMAGE_ICON,
+            GetSystemMetrics(width),
+            GetSystemMetrics(height),
+            LR_SHARED,
         )
     }
     .cast();
     icon
+}
+
+/// Title bar, taskbar and Alt+Tab icons.
+pub fn decorate(window: &nwg::Window) {
+    let Some(hwnd) = window.handle.hwnd() else {
+        return;
+    };
+    for (kind, width, height) in [
+        (ICON_SMALL, SM_CXSMICON, SM_CYSMICON),
+        (ICON_BIG, SM_CXICON, SM_CYICON),
+    ] {
+        let icon = icon(width, height);
+        unsafe { SendMessageW(hwnd, WM_SETICON, kind as usize, icon.handle as isize) };
+    }
 }
 
 /// Broadcast by Explorer when it restarts and has lost every tray icon.
@@ -67,7 +56,7 @@ impl Tray {
     pub fn new(window: nwg::ControlHandle) -> Self {
         let tray = Self {
             window,
-            icon: icon(),
+            icon: icon(SM_CXSMICON, SM_CYSMICON),
             tip: RefCell::new("Air Relay  ·  대기 중".into()),
             item: RefCell::new(None),
         };
@@ -128,15 +117,9 @@ pub fn reopen(window: &nwg::Window) {
 mod tests {
     use super::*;
     #[test]
-    fn icon_has_microphone_and_transparent_corners() {
-        let image = pixels();
-        for corner in [0, SIZE - 1, SIZE * (SIZE - 1), SIZE * SIZE - 1] {
-            assert_eq!(image[corner], 0);
-        }
-        assert_eq!(image[SIZE * 12 + 16], GREEN);
-        assert_eq!(image[SIZE * 12 + 2], NAVY);
-        let icon = icon();
-        assert!(!icon.handle.is_null());
+    fn embedded_icon_loads() {
+        assert!(!icon(SM_CXSMICON, SM_CYSMICON).handle.is_null());
+        assert!(!icon(SM_CXICON, SM_CYICON).handle.is_null());
         assert_ne!(taskbar_created(), 0);
     }
 }

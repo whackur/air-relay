@@ -5,6 +5,7 @@ ns = '{http://schemas.android.com/apk/res/android}'
 assert Path('app/src/main/AndroidManifest.xml').exists(), 'Missing Android activity manifest'
 m = ET.parse('app/src/main/AndroidManifest.xml')
 assert m.find('application').get(ns+'label') == 'Air Relay'
+assert m.find('application').get(ns+'icon') == '@mipmap/ic_launcher'
 assert {e.get(ns+'name').split('.')[-1] for e in m.findall('uses-permission')} == {'INTERNET','ACCESS_NETWORK_STATE','RECORD_AUDIO','CHANGE_WIFI_MULTICAST_STATE','ACCESS_WIFI_STATE','FOREGROUND_SERVICE','FOREGROUND_SERVICE_MICROPHONE','WAKE_LOCK','POST_NOTIFICATIONS'}
 assert m.find('application').get(ns+'dataExtractionRules') == '@xml/extraction_rules'
 for target in ('cloud-backup', 'device-transfer'):
@@ -23,7 +24,7 @@ for term in ('START_NOT_STICKY','startForeground(','stopForeground(','PARTIAL_WA
     assert term in s, term
 
 assert s.index('Wire.authenticate(') < s.index('new AudioRecord(')
-assert "versionName = '1.3'" in gradle and 'versionCode = 7' in gradle
+assert "versionName = '1.3.1'" in gradle and 'versionCode = 8' in gradle
 assert 'Discovery.open(' in s and 'optionalLock' in s
 assert 'TRANSPORT_VPN' in s and 'wifi.network.equals(active)' in s, 'Respect VPN routing instead of forcing Wi-Fi'
 for term in ('MulticastLock', 'bindSocket', '음소거', '100% 복원', '피크', '클리핑', '전송 음량', '자동 탐색', 'elapsedRealtime()', 'Waveform'):

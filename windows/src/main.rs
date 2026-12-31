@@ -355,6 +355,7 @@ fn main() -> Result<(), nwg::NwgError> {
     };
     let open = item("열기")?;
     let quit = item("종료")?;
+    tray::decorate(&win);
     let win = Rc::new(win);
     let tray = Rc::new(Tray::new(win.handle));
     #[cfg(not(test))]

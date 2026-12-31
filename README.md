@@ -27,6 +27,8 @@ Windows에서 OpenSSL을 PATH에 두고 PowerShell에서 `./setup.ps1`을 실행
 - Windows: `cd windows`, `cargo test --locked`, `cargo build --release --locked`. 실행 파일은 `target/release/air-relay.exe`입니다.
 - Android: `android/`를 Android Studio에서 엽니다. APK에는 이 PC의 공개 인증서가 포함됩니다.
 
+아이콘 원본은 `icon/`의 SVG입니다. 바꾼 뒤 `uv run --no-project --with resvg-py --with pillow python icon/build.py`로 `windows/air-relay.ico`를 다시 만들고, Android는 `res/drawable/ic_launcher_*.xml`을 같은 모양으로 고칩니다.
+
 ## 음량과 파형
 
 처음에는 양쪽 모두 100%로 두고 평소 목소리로 말합니다. 휴대폰은 송신 음량, PC는 가상 마이크로 보내는 음량을 조절하므로 두 배율이 곱해집니다. 휴대폰에서 이미 소리가 깨지면 PC에서 줄여도 복원되지 않습니다. 휴대폰 음량부터 낮추세요. 전송 자체를 끝내려면 음소거가 아닌 종료를 누릅니다.
