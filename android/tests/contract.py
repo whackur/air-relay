@@ -23,8 +23,9 @@ for term in ('START_NOT_STICKY','startForeground(','stopForeground(','PARTIAL_WA
     assert term in s, term
 
 assert s.index('Wire.authenticate(') < s.index('new AudioRecord(')
-assert "versionName = '1.2'" in gradle and 'versionCode = 4' in gradle
+assert "versionName = '1.3'" in gradle and 'versionCode = 7' in gradle
 assert 'Discovery.open(' in s and 'optionalLock' in s
+assert 'TRANSPORT_VPN' in s and 'wifi.network.equals(active)' in s, 'Respect VPN routing instead of forcing Wi-Fi'
 for term in ('MulticastLock', 'bindSocket', '음소거', '100% 복원', '피크', '클리핑', '전송 음량', '자동 탐색', 'elapsedRealtime()', 'Waveform'):
     assert term in s, term
 assert s.index('level.apply(') < s.index('Wire.frame(')

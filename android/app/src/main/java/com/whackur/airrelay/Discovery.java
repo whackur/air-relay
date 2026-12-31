@@ -8,13 +8,15 @@ final class Discovery extends Thread implements java.io.Closeable {
     private final DatagramSocket socket;
     private final InetAddress ip;
     private final int prefix;
+    private final boolean checkRoute;
     private final Runnable release, failed;
     private volatile boolean closed;
 
-    Discovery(DatagramSocket socket, InetAddress ip, int prefix, Runnable release, Runnable failed) {
+    Discovery(DatagramSocket socket, InetAddress ip, int prefix, boolean checkRoute, Runnable release, Runnable failed) {
         this.socket = socket;
         this.ip = ip;
         this.prefix = prefix;
+        this.checkRoute = checkRoute;
         this.release = release;
         this.failed = failed;
     }
@@ -35,27 +37,55 @@ final class Discovery extends Thread implements java.io.Closeable {
                 packet.setLength(buffer.length);
                 socket.receive(packet);
                 DatagramPacket answer = reply(ip, prefix, packet);
-                if (answer != null && !closed) socket.send(answer);
+                if (answer == null) continue;
+                if (checkRoute && !routesVia(ip, answer.getAddress(), answer.getPort())) continue;
+                if (!closed) socket.send(answer);
             }
         } catch (java.io.IOException | RuntimeException e) {
             if (!closed) failed.run();
         } finally { close(); }
     }
 
+    static boolean routesVia(InetAddress local, InetAddress peer, int port) {
+        // A UDP connect selects a source address without sending a discovery packet.
+        try (DatagramSocket route = new DatagramSocket()) {
+            route.connect(new InetSocketAddress(peer, port));
+            return local.equals(route.getLocalAddress());
+        } catch (java.io.IOException | SecurityException unavailable) {
+            return false;
+        }
+    }
+
     interface Binder { void bind(DatagramSocket socket) throws java.io.IOException; }
 
-    static DatagramSocket open(int port, Binder network, java.util.function.BooleanSupplier defaultWifi)
+    static DatagramSocket open(int port, Binder network, java.util.function.BooleanSupplier useSystemRoute)
             throws java.io.IOException {
-        DatagramSocket socket = new DatagramSocket(null);
-        try {
-            // Reserve the listening port before Android touches the socket descriptor.
-            socket.setReuseAddress(true);
-            socket.bind(new InetSocketAddress("0.0.0.0", port));
-            if (!defaultWifi.getAsBoolean()) network.bind(socket);
-            return socket;
-        } catch (java.io.IOException | RuntimeException e) {
-            socket.close();
-            throw e;
+        for (int attempt = 0; ; attempt++) {
+            String stage = "탐색 준비";
+            try {
+                // Bind directly without requiring SO_REUSEADDR or sharing the discovery port.
+                DatagramSocket socket = new DatagramSocket(port);
+                try {
+                    stage = "Wi-Fi 지정";
+                    if (!useSystemRoute.getAsBoolean()) network.bind(socket);
+                    return socket;
+                } catch (java.io.IOException | RuntimeException e) {
+                    socket.close();
+                    throw e;
+                }
+            } catch (SocketException e) {
+                if (attempt == 2) {
+                    SocketException failure = new SocketException(stage + " · " +
+                            (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+                    failure.initCause(e);
+                    throw failure;
+                }
+                try { Thread.sleep(250); }
+                catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new java.io.InterruptedIOException();
+                }
+            }
         }
     }
 

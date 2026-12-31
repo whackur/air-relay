@@ -14,7 +14,7 @@ import android.widget.*;
 public final class MainActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private LinearLayout column;
-    private TextView address, code, status;
+    private TextView address, code, codeTitle, status;
     private Button button, mute;
     private TextView timer, meter, volume, hint;
     private Waveform waveform;
@@ -49,13 +49,14 @@ public final class MainActivity extends Activity {
         scroll.addView(column);
         setContentView(scroll);
         line("Air Relay", 28, INK);
-        status = line("시작을 누르면 PC 연결을 기다립니다.", 16, TEAL);
+        status = line("시작을 누르면 PC가 이 휴대폰을 찾습니다.", 16, TEAL);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         timer = line("전송 시간   00:00:00", 15, GREY);
-        address = line("", 17, INK);
+        codeTitle = line("연결 코드", 15, GREY);
         code = line("—", 30, TEAL);
         code.setLetterSpacing(0.12f);
         hint = line("", 14, GREY);
+        address = line("", 14, GREY);
         button = new Button(this);
         button.setText("시작");
         button.setTextSize(19);
@@ -191,6 +192,10 @@ public final class MainActivity extends Activity {
         text(status, relay.status);
         text(hint, relay.hint);
         text(code, relay.code());
+        // The code only matters while a PC may ask for it.
+        int waiting = relay.active() && relay.started() == 0 ? View.VISIBLE : View.GONE;
+        codeTitle.setVisibility(waiting);
+        code.setVisibility(waiting);
         text(address, relay.address);
         text(button, relay.active() ? "종료" : "시작");
         long now = SystemClock.elapsedRealtime(), start = relay.started();

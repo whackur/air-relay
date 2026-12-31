@@ -17,13 +17,13 @@ import javax.net.ssl.*;
 
 public final class RelayService extends Service {
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private static final String GUIDE = "같은 Wi-Fi의 PC에서 자동 탐색을 시작하세요.\n첫 연결만 코드를 입력하면 등록된 PC는 이후 자동 확인됩니다.\n찾지 못하면 IPv4를 직접 입력하세요.";
+    private static final String GUIDE = "PC에서 Air Relay를 열면 이 휴대폰을 자동으로 찾습니다.\n코드는 첫 연결이나 PC가 물어볼 때만 입력하세요.";
     private static final String STOP = "com.whackur.airrelay.STOP";
     private Session current;
     private PowerManager.WakeLock wake;
     volatile int gain = 100;
     volatile boolean muted;
-    String status = "시작을 누르면 PC 연결을 기다립니다.", hint = GUIDE, address = "";
+    String status = "시작을 누르면 PC가 이 휴대폰을 찾습니다.", hint = GUIDE, address = "";
     final int[] lows = new int[100], highs = new int[100];
     int next, peak, displayedPeak;
     long clipUntil, nextMeter, frames;
@@ -165,7 +165,7 @@ public final class RelayService extends Service {
     private final Runnable refresh = new Runnable() {
         public void run() {
             WifiLink wifi = wifi();
-            address = (wifi == null ? "Wi-Fi 사설 IPv4 없음" : "Wi-Fi IPv4   " + wifi.link.getAddress().getHostAddress());
+            address = (wifi == null ? "Wi-Fi에 연결되어 있지 않습니다" : "이 휴대폰 주소   " + wifi.link.getAddress().getHostAddress());
             if (current != null && !current.wifi.matches(wifi)) stopSession("Wi-Fi 연결이 변경되었습니다.");
             long now = SystemClock.elapsedRealtime();
             if (current != null && now > current.deadline)
@@ -195,7 +195,7 @@ public final class RelayService extends Service {
         private void manualOnly(String reason) {
             ui.post(() -> {
                 if (current == this && waiting)
-                    hint = ("자동 탐색 오류 · " + reason + "\nPC에 IPv4와 코드를 직접 입력하세요.");
+                    hint = ("자동 탐색 오류 · " + reason + "\nPC에서 직접 입력을 누르고 아래 주소만 넣으세요. 포트 번호는 필요 없습니다.");
             });
         }
 
@@ -214,22 +214,29 @@ public final class RelayService extends Service {
 
         private void startDiscovery() {
             DatagramSocket socket;
+            boolean vpn;
             try {
-                socket = Discovery.open(Discovery.PORT, wifi.network::bindSocket, () ->
-                        wifi.network.equals(getSystemService(ConnectivityManager.class).getActiveNetwork()));
+                ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+                Network active = cm.getActiveNetwork();
+                NetworkCapabilities caps = cm.getNetworkCapabilities(active);
+                // A VPN may forbid explicit network selection but permit local Wi-Fi routes.
+                vpn = caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
+                socket = Discovery.open(Discovery.PORT, wifi.network::bindSocket,
+                        () -> wifi.network.equals(active) || vpn);
             } catch (IOException | RuntimeException unavailable) {
-                manualOnly("UDP 열기 · " + unavailable.getClass().getSimpleName());
+                manualOnly("UDP 열기 · " + (unavailable instanceof SocketException
+                        ? unavailable.getMessage() : unavailable.getClass().getSimpleName()));
                 return;
             }
             WifiManager.MulticastLock held = optionalLock();
-            discovery = new Discovery(socket, ip, wifi.link.getPrefixLength(),
+            discovery = new Discovery(socket, ip, wifi.link.getPrefixLength(), vpn,
                     () -> { if (held != null) releaseLock(held); }, () -> manualOnly("UDP 송수신"));
             if (stopped) stopDiscovery();
             else {
                 discovery.start();
                 ui.post(() -> {
                     if (current == this && waiting && !socket.isClosed())
-                        hint = ((held == null ? "자동 탐색 대기 · Wi-Fi 수신 제한 가능" : "자동 탐색 대기 중") + "\n" + GUIDE);
+                        hint = ((held == null ? "자동 탐색이 제한될 수 있습니다.\n" : "") + GUIDE);
                 });
             }
         }
@@ -292,7 +299,7 @@ public final class RelayService extends Service {
                 }
             } catch (SSLHandshakeException e) { result = "PC 인증 실패 · 인증서를 확인하세요."; }
               catch (SocketTimeoutException e) { result = "PC 인증 시간이 초과되었습니다."; }
-              catch (BindException e) { result = "포트를 열 수 없습니다. 다시 시도하세요."; }
+              catch (BindException e) { result = "이전 연결을 정리하는 중입니다. 잠시 뒤 다시 시작하세요."; }
               catch (SecurityException | IllegalStateException | IllegalArgumentException e) { result = "마이크를 사용할 수 없습니다. 권한과 다른 앱을 확인하세요."; }
               catch (Exception e) { result = "연결 오류 · Wi-Fi와 PC를 확인하고 다시 시작하세요."; }
             finally {

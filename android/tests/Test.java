@@ -70,6 +70,9 @@ public class Test {
             request.setData(bad.getBytes("ISO-8859-1"));
             assert Discovery.reply(phone, 23, request) == null;
         }
+        InetAddress loop = InetAddress.getByName("127.0.0.1");
+        assert Discovery.routesVia(loop, loop, 54321);
+        assert !Discovery.routesVia(phone, loop, 54321);
         System.out.println("Discovery protocol and subnet OK");
         // A platform network hint must never auto-bind the listener to an ephemeral port.
         try (DatagramSocket ready = Discovery.open(0, socket -> {
@@ -87,10 +90,23 @@ public class Test {
             Discovery.open(0, socket -> { throw new SocketException(); }, () -> false).close();
             throw new AssertionError("must not fall back onto another network");
         } catch (SocketException expected) {}
+        List<DatagramSocket> attempts = new ArrayList<>();
+        try (DatagramSocket recovered = Discovery.open(0, socket -> {
+            attempts.add(socket);
+            if (attempts.size() == 1) throw new SocketException("temporary network failure");
+        }, () -> false)) {
+            assert attempts.size() == 2 && attempts.get(0).isClosed();
+            assert attempts.get(1) == recovered && recovered.getLocalPort() > 0;
+            try (DatagramSocket peer = new DatagramSocket()) {
+                peer.send(new DatagramPacket(data, data.length, InetAddress.getByName("127.0.0.1"), recovered.getLocalPort()));
+                recovered.setSoTimeout(1500);
+                recovered.receive(new DatagramPacket(new byte[128], 128));
+            }
+        }
         System.out.println("Bound UDP listener and Wi-Fi fallback OK");
         DatagramSocket udp = new DatagramSocket(0, InetAddress.getLoopbackAddress());
         java.util.concurrent.atomic.AtomicInteger releases = new java.util.concurrent.atomic.AtomicInteger();
-        Discovery listenerTask = new Discovery(udp, phone, 23, releases::incrementAndGet,
+        Discovery listenerTask = new Discovery(udp, phone, 23, false, releases::incrementAndGet,
                 () -> releases.addAndGet(100));
         listenerTask.start();
         listenerTask.close();
