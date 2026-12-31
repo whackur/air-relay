@@ -1,4 +1,5 @@
 //! Options stored for the current Windows user.
+use super::text::Language;
 use std::io;
 use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 
@@ -7,6 +8,7 @@ pub const TRAY_FLAG: &str = "--tray";
 const NAME: &str = "Air Relay";
 const OPTIONS: &str = r"Software\Air Relay";
 const CLOSE_TO_TRAY: &str = "CloseToTray";
+const LANGUAGE: &str = "Language";
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 /// Task Manager keeps its own switch here; an odd first byte means disabled.
 const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
@@ -21,6 +23,17 @@ impl Settings {
             root: RegKey::predef(HKEY_CURRENT_USER),
             command: format!("\"{}\" {TRAY_FLAG}", std::env::current_exe()?.display()),
         })
+    }
+
+    pub fn language(&self) -> Language {
+        self.root
+            .open_subkey(OPTIONS)
+            .and_then(|key| key.get_value::<String, _>(LANGUAGE))
+            .map_or_else(|_| Language::default(), |tag| Language::from_tag(&tag))
+    }
+    pub fn set_language(&self, language: Language) -> io::Result<()> {
+        let (key, _) = self.root.create_subkey(OPTIONS)?;
+        key.set_value(LANGUAGE, &language.tag())
     }
 
     pub fn close_to_tray(&self) -> bool {
@@ -108,6 +121,14 @@ pub mod tests {
             s.set_autostart(on).unwrap();
             assert_eq!((s.close_to_tray(), s.autostart()), (on, on));
         }
+    }
+    #[test]
+    fn language_is_remembered() {
+        let sandbox = Sandbox::new("language");
+        let s = sandbox.settings();
+        assert_eq!(s.language(), Language::System);
+        s.set_language(Language::Japanese).unwrap();
+        assert_eq!(sandbox.settings().language(), Language::Japanese);
     }
     #[test]
     fn autostart_follows_task_manager_and_the_program_path() {

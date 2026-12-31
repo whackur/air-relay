@@ -32,7 +32,7 @@ impl Memory {
         Ok(Self(
             PathBuf::from(
                 std::env::var_os("USERPROFILE")
-                    .ok_or_else(|| io::Error::other("사용자 폴더 없음"))?,
+                    .ok_or_else(|| io::Error::other(crate::Problem::NoHome))?,
             )
             .join(".air-relay"),
         ))

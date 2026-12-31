@@ -1,8 +1,7 @@
 //! TLS session with a phone and the check that it is the one the user meant.
-use crate::{Memory, ResultBox};
+use crate::{Memory, Problem, ResultBox};
 use rustls::pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer};
 use std::{
-    fmt,
     io::Read,
     net::{Ipv4Addr, TcpStream},
     sync::{
@@ -22,21 +21,6 @@ const MAGIC_V1: &[u8] = b"WM01";
 const MAGIC_V2: &[u8] = b"WM02";
 const HEADER_BYTES: usize = MAGIC_V1.len() + CODE_DIGITS;
 
-/// The phone could not be accepted without a (different) connection code.
-#[derive(Debug)]
-pub struct CodeRejected(&'static str);
-impl CodeRejected {
-    pub(crate) fn first_connection() -> Self {
-        Self("처음 연결할 때는 연결 코드 6자리가 필요합니다.")
-    }
-}
-impl fmt::Display for CodeRejected {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.0)
-    }
-}
-impl std::error::Error for CodeRejected {}
-
 /// Accepts only LAN addresses. A pasted `ip:port` works because the port is fixed and never asked for.
 pub fn parse_address(text: &str) -> Option<Ipv4Addr> {
     let host = text.trim().split(':').next()?;
@@ -51,7 +35,7 @@ pub fn valid_code(code: &str) -> bool {
 
 fn verify(stream: &mut impl Read, v2: bool, code: &str, store: &Memory) -> ResultBox<()> {
     if !v2 && code.is_empty() {
-        return Err(CodeRejected("구버전 휴대폰은 연결 코드가 필요합니다.").into());
+        return Err(Problem::LegacyCode.into());
     }
     let mut header = [0; HEADER_BYTES];
     stream.read_exact(&mut header)?;
@@ -59,19 +43,19 @@ fn verify(stream: &mut impl Read, v2: bool, code: &str, store: &Memory) -> Resul
     let matches = code.as_bytes() == sent;
     if !v2 {
         if magic != MAGIC_V1 || !matches || !valid_code(code) {
-            return Err(CodeRejected("연결 코드가 다릅니다.").into());
+            return Err(Problem::WrongCode.into());
         }
         return Ok(());
     }
     if magic != MAGIC_V2 || !sent.iter().all(u8::is_ascii_digit) || (!code.is_empty() && !matches) {
-        return Err(CodeRejected("연결 코드 또는 통신 형식이 다릅니다.").into());
+        return Err(Problem::WrongFormat.into());
     }
     let mut id = [0; 32];
     stream.read_exact(&mut id)?;
     if !code.is_empty() {
-        store.enroll(&id).map_err(|_| "휴대폰 기억 저장 실패")?;
+        store.enroll(&id).map_err(|_| Problem::SavePhone)?;
     } else if !store.recognizes(&id) {
-        return Err(CodeRejected("기억한 휴대폰이 아닙니다. 연결 코드를 입력하세요.").into());
+        return Err(Problem::UnknownPhone.into());
     }
     Ok(())
 }
@@ -92,7 +76,7 @@ pub(crate) fn open(ip: Ipv4Addr, code: &str, store: &Memory, stop: &AtomicBool) 
     )?;
     cfg.alpn_protocols = vec![ALPN.to_vec()];
     let tcp = TcpStream::connect_timeout(&(ip, PHONE_PORT).into(), TIMEOUT)
-        .map_err(|_| "휴대폰이 응답하지 않습니다. 휴대폰에서 시작을 눌렀는지 확인하세요.")?;
+        .map_err(|_| Problem::NoAnswer)?;
     tcp.set_read_timeout(Some(TIMEOUT))?;
     tcp.set_write_timeout(Some(TIMEOUT))?;
     let mut tls = rustls::StreamOwned::new(rustls::ServerConnection::new(Arc::new(cfg))?, tcp);
@@ -102,7 +86,7 @@ pub(crate) fn open(ip: Ipv4Addr, code: &str, store: &Memory, stop: &AtomicBool) 
     }
     let v2 = tls.conn.alpn_protocol() == Some(ALPN);
     if stop.load(Ordering::Relaxed) {
-        return Err("연결 취소".into());
+        return Err(Problem::Cancelled.into());
     }
     verify(&mut tls, v2, code, store)?;
     Ok(tls)
@@ -120,7 +104,8 @@ mod tests {
         for bad in [&b"WM01123457"[..], b"WM02123456", b"WM01"] {
             assert!(check(bad, "123456").is_err());
         }
-        assert!(check(b"WM01123456", "").unwrap_err().is::<CodeRejected>());
+        let error = check(b"WM01123456", "").unwrap_err();
+        assert_eq!(Problem::of(&*error), Some(Problem::LegacyCode));
     }
     #[test]
     fn only_explicit_correct_code_enrolls() {

@@ -51,7 +51,7 @@ impl Tray {
         let tray = Self {
             window,
             icon: icon(SM_CXSMICON, SM_CYSMICON),
-            tip: RefCell::new("Air Relay  ·  대기 중".into()),
+            tip: RefCell::new("Air Relay".into()),
             item: RefCell::new(None),
         };
         tray.add();

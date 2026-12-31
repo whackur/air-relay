@@ -1,10 +1,14 @@
 //! Window state and the reaction to every event.
 use super::{
-    form::{self, Form},
+    form::{self, Built, Form},
     guide::{guide, Found, Link},
-    session::{Ended, Search, Session},
+    notice::Notice,
+    options::Options,
+    session::{Peak, Search, Session},
     settings::Settings,
+    text::{fill, Language, Text},
     tray::{self, Tray},
+    tray_menu::TrayMenu,
     wave::Wave,
 };
 use air_relay::{audio::Controls, discovery, Memory};
@@ -16,12 +20,19 @@ use std::{
     time::{Duration, Instant},
 };
 
+const PEAK_IDLE: &str = "—";
 const SEARCH_INTERVAL: Duration = Duration::from_secs(4);
 
 pub struct App {
     // Before `form`: its icon belongs to the window.
     tray: Tray,
+    menu: RefCell<TrayMenu>,
+    // Before `form`: owned by its window.
+    options: Options,
     form: Form,
+    text: Cell<&'static Text>,
+    link: Cell<Link>,
+    notice: RefCell<Notice>,
     memory: Option<Memory>,
     settings: Option<Settings>,
     controls: Arc<Controls>,
@@ -40,12 +51,20 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(memory: Option<Memory>, settings: Option<Settings>) -> Result<Self, nwg::NwgError> {
+    pub fn new(memory: Option<Memory>, settings: Option<Settings>) -> Built<Self> {
         let form = Form::build()?;
+        let options = Options::build(&form.window)?;
         tray::decorate(&form.window);
+        tray::decorate(&options.window);
+        let text = Language::System.text();
         let app = Self {
             tray: Tray::new(form.window.handle),
+            menu: RefCell::new(TrayMenu::build(&form.window, text)?),
+            options,
             form,
+            text: Cell::new(text),
+            link: Cell::new(Link::Idle),
+            notice: RefCell::default(),
             memory,
             settings,
             controls: Arc::default(),
@@ -60,6 +79,7 @@ impl App {
             search: RefCell::new(None),
             next_search: Cell::new(Instant::now()),
         };
+        app.translate()?;
         app.show_settings();
         Ok(app)
     }
@@ -74,28 +94,27 @@ impl App {
         self.show_settings();
         tray::reopen(&self.form.window);
     }
-    pub fn window(&self) -> nwg::ControlHandle {
-        self.form.window.handle
+    pub fn windows(&self) -> [nwg::ControlHandle; 2] {
+        [self.form.window.handle, self.options.window.handle]
     }
     pub fn restore_tray_icon(&self) {
         self.tray.add();
     }
 
     pub fn on_event(&self, event: nwg::Event, data: &nwg::EventData, handle: nwg::ControlHandle) {
-        let f = &self.form;
+        let (f, o) = (&self.form, &self.options);
         if matches!(handle, nwg::ControlHandle::SystemTray(_)) {
             return self.on_tray(event);
         }
         match event {
             OnInit if handle == f.window.handle => self.show(Link::Idle),
-            OnWindowClose => self.on_close(data),
+            OnWindowClose if handle == f.window.handle => self.on_close(data),
             OnWindowMinimize if handle == f.window.handle => {
                 if self.tray.ensure() {
-                    f.window.set_visible(false);
+                    self.hide();
                 }
             }
-            OnMenuItemSelected if handle == f.open.handle => self.reopen(),
-            OnMenuItemSelected if handle == f.quit.handle => self.quit(),
+            OnMenuItemSelected => self.on_menu(handle),
             OnPaint if handle == f.canvas.handle => {
                 let paint = data.on_paint();
                 let ps = paint.begin_paint();
@@ -103,9 +122,15 @@ impl App {
                 paint.end_paint(&ps);
             }
             OnButtonClick if handle == f.connect.handle => self.toggle(),
-            OnButtonClick if handle == f.autostart.handle || handle == f.close_to_tray.handle => {
+            OnButtonClick if handle == f.settings.handle => {
+                self.show_settings();
+                self.options.open(&f.window);
+            }
+            OnButtonClick if handle == o.close.handle => o.window.set_visible(false),
+            OnButtonClick if handle == o.autostart.handle || handle == o.close_to_tray.handle => {
                 self.save_settings();
             }
+            OnComboxBoxSelection if handle == o.language.handle => self.choose_language(),
             OnButtonClick if handle == f.mute.handle => self.toggle_mute(),
             OnButtonClick if handle == f.reset.handle => {
                 f.slider.set_pos(form::VOLUME_DEFAULT);
@@ -125,11 +150,19 @@ impl App {
             OnMousePress(nwg::MousePressEvent::MousePressLeftUp) => {
                 self.reopen();
             }
-            OnContextMenu => {
-                let (x, y) = nwg::GlobalCursor::position();
-                self.form.menu.popup(x, y);
-            }
+            OnContextMenu => self.menu.borrow().popup(),
             _ => {}
+        }
+    }
+    fn on_menu(&self, handle: nwg::ControlHandle) {
+        let (open, quit) = {
+            let menu = self.menu.borrow();
+            (menu.open.handle, menu.quit.handle)
+        };
+        if handle == open {
+            self.reopen();
+        } else if handle == quit {
+            self.quit();
         }
     }
     /// Inputs that choose the next connection.
@@ -168,11 +201,13 @@ impl App {
     }
 
     fn show(&self, link: Link) {
-        let f = &self.form;
+        self.link.set(link);
+        let (f, t) = (&self.form, self.text.get());
         let idle = link == Link::Idle;
         let (manual, needs_code) = (self.manual.get(), self.needs_code());
         let registered = self.registered();
         let (title, text) = guide(
+            t,
             link,
             manual,
             self.found.get(),
@@ -188,33 +223,26 @@ impl App {
         f.phones.set_visible(!manual);
         f.address.set_visible(manual);
         f.refresh.set_visible(!manual);
-        f.edit.set_text(if manual {
-            "자동으로 찾기"
-        } else {
-            "직접 입력"
-        });
+        f.edit.set_text(if manual { t.auto } else { t.manual });
         f.code.set_visible(needs_code);
         f.code_hint.set_visible(needs_code);
         f.no_code.set_visible(!needs_code);
         f.register.set_visible(registered);
         f.forget.set_visible(registered);
-        f.register.set_text(if needs_code {
-            "코드 없이"
-        } else {
-            "코드 입력"
-        });
+        f.register
+            .set_text(if needs_code { t.code_hide } else { t.code_show });
         for control in [&f.refresh, &f.edit, &f.register, &f.forget] {
             control.set_enabled(idle);
         }
         f.phones.set_enabled(idle);
         f.address.set_enabled(idle);
         f.code.set_enabled(idle);
-        f.connect.set_text(if idle {
-            "마이크 연결"
-        } else {
-            "연결 끊기"
-        });
-        f.connect.set_enabled(!idle || self.ready());
+        f.connect
+            .set_text(if idle { t.connect } else { t.disconnect });
+        let stopping = *self.notice.borrow() == Notice::Disconnecting;
+        f.connect
+            .set_enabled(if idle { self.ready() } else { !stopping });
+        self.show_tip();
     }
 
     fn toggle(&self) {
@@ -222,7 +250,7 @@ impl App {
         if let Some(active) = self.session.borrow().as_ref() {
             active.stop();
             f.connect.set_enabled(false);
-            f.status.set_text("연결 해제 중…");
+            self.notify(Notice::Disconnecting);
             return;
         }
         let Some(addr) = self.target().filter(|_| self.ready()) else {
@@ -235,7 +263,7 @@ impl App {
             String::new()
         };
         f.code.set_text("");
-        f.status.set_text("");
+        self.notify(Notice::None);
         let session = Session::start(addr.to_string(), code, self.controls.clone());
         self.session.replace(Some(session));
         self.show(Link::Connecting);
@@ -266,16 +294,12 @@ impl App {
         let muted = !self.muted.get();
         self.muted.set(muted);
         self.controls.mute(muted);
-        self.form.mute.set_text(if muted {
-            "음소거 해제"
-        } else {
-            "음소거"
-        });
+        self.show_mute();
     }
     fn apply_volume(&self) {
         let percent = self.form.slider.pos();
         self.controls.volume(percent);
-        self.form.volume.set_text(&form::volume_text(percent));
+        self.form.show_volume(self.text.get(), percent);
     }
     fn forget(&self) {
         let f = &self.form;
@@ -284,11 +308,9 @@ impl App {
             f.code.set_text("");
             self.phones.borrow_mut().clear();
             f.phones.set_collection(vec![]);
-            f.status
-                .set_text("등록을 해제했습니다. 다음 연결에는 코드가 필요합니다.");
+            self.notify(Notice::Forgotten);
         } else {
-            f.status
-                .set_text("등록 해제 실패  ·  사용자 폴더 권한을 확인하세요.");
+            self.notify(Notice::ForgetFailed);
         }
         self.search_again();
     }
@@ -298,8 +320,68 @@ impl App {
         self.next_search.set(Instant::now());
         self.show(Link::Idle);
     }
+    fn notify(&self, notice: Notice) {
+        self.form.status.set_text(&notice.text(self.text.get()));
+        self.notice.replace(notice);
+    }
+    fn show_tip(&self) {
+        let (t, notice) = (self.text.get(), self.notice.borrow());
+        self.tray.set_tip(&match self.link.get() {
+            Link::Idle if notice.ended() => notice.text(t),
+            Link::Idle => t.idle.into(),
+            Link::Connecting => t.connecting.into(),
+            Link::Connected => notice.text(t),
+        });
+    }
+    fn show_mute(&self) {
+        let t = self.text.get();
+        self.form
+            .mute
+            .set_text(if self.muted.get() { t.unmute } else { t.mute });
+    }
+    fn show_peak(&self, peak: &Peak) {
+        let t = self.text.get();
+        let db = if peak.db.is_finite() {
+            format!("{:.1}", peak.db)
+        } else {
+            "−∞".into()
+        };
+        let mut text = fill(t.peak, db);
+        if peak.clipping {
+            text = format!("{text}  ·  {}", t.clipping);
+        }
+        self.form.peak.set_text(&text);
+    }
+    fn choose_language(&self) {
+        let (Some(settings), Some(language)) = (&self.settings, self.options.selected_language())
+        else {
+            return;
+        };
+        let saved = settings.set_language(language);
+        if saved
+            .and(self.translate().map_err(std::io::Error::other))
+            .is_err()
+        {
+            self.notify(Notice::SettingsFailed);
+        }
+    }
+    /// Shows the stored language everywhere, whatever is going on.
+    fn translate(&self) -> Built<()> {
+        let language = self.settings.as_ref().map(Settings::language);
+        let t = language.unwrap_or_default().text();
+        self.text.set(t);
+        self.form.translate(t)?;
+        self.options.translate(t, language.unwrap_or_default())?;
+        self.menu.replace(TrayMenu::build(&self.form.window, t)?);
+        self.form.show_volume(t, self.form.slider.pos());
+        self.form.peak.set_text(&fill(t.peak, PEAK_IDLE));
+        self.show_mute();
+        self.form.status.set_text(&self.notice.borrow().text(t));
+        self.show(self.link.get());
+        Ok(())
+    }
     fn show_settings(&self) {
-        let f = &self.form;
+        let f = &self.options;
         for (check, on) in [
             (
                 &f.autostart,
@@ -319,7 +401,7 @@ impl App {
         }
     }
     fn save_settings(&self) {
-        let f = &self.form;
+        let f = &self.options;
         let Some(settings) = &self.settings else {
             return;
         };
@@ -333,7 +415,7 @@ impl App {
             saved = saved.and(settings.set_close_to_tray(close_to_tray));
         }
         if saved.is_err() {
-            f.status.set_text("설정을 저장하지 못했습니다.");
+            self.notify(Notice::SettingsFailed);
             self.show_settings();
         }
     }
@@ -343,10 +425,15 @@ impl App {
             if let nwg::EventData::OnWindowClose(close) = data {
                 close.close(false);
             }
-            self.form.window.set_visible(false);
+            self.hide();
         } else {
             self.quit();
         }
+    }
+    fn hide(&self) {
+        // Hiding an owner leaves its owned windows on the screen.
+        self.options.window.set_visible(false);
+        self.form.window.set_visible(false);
     }
     fn quit(&self) {
         self.session.take();
@@ -369,36 +456,30 @@ impl App {
             None => return,
         };
         if let Some(ended) = progress.ended {
-            return self.finish(&ended);
+            return self.finish(ended);
         }
-        for (label, text) in [
-            (&f.status, &progress.status),
-            (&f.clock, &progress.clock),
-            (&f.peak, &progress.peak),
-        ] {
-            if let Some(text) = text {
-                label.set_text(text);
-            }
+        if let Some(clock) = progress.clock {
+            f.clock.set_text(&clock);
         }
-        if progress.peak.is_some() {
+        if let Some(peak) = progress.peak {
+            self.show_peak(&peak);
             f.canvas.invalidate();
         }
-        if progress.connected {
+        if let Some(live) = progress.live {
             self.asking.set(false);
-            self.tray.set_tip("연결됨");
+            self.notify(live);
             self.show(Link::Connected);
         }
     }
-    fn finish(&self, ended: &Ended) {
+    fn finish(&self, ended: Notice) {
         let f = &self.form;
         self.session.take();
-        if ended.code_rejected {
+        if matches!(ended, Notice::Failed(problem) if problem.code_rejected()) {
             self.asking.set(true);
         }
-        self.tray.set_tip(&ended.message);
-        f.status.set_text(&ended.message);
+        self.notify(ended);
         f.clock.set_text(form::CLOCK_IDLE);
-        f.peak.set_text(form::PEAK_IDLE);
+        f.peak.set_text(&fill(self.text.get().peak, PEAK_IDLE));
         self.wave.take();
         f.canvas.invalidate();
         self.search_again();
@@ -447,8 +528,9 @@ mod tests {
     fn hidden_window_validates_input_and_recovers_after_failure() {
         super::super::init().unwrap();
         let sandbox = Sandbox::new("app");
+        sandbox.settings().set_language(Language::Korean).unwrap();
         let app = App::new(None, Some(sandbox.settings())).unwrap();
-        let f = &app.form;
+        let (f, o) = (&app.form, &app.options);
         let send = |event, handle| app.on_event(event, &nwg::EventData::NoData, handle);
         assert!(!f.window.visible());
         assert_eq!(
@@ -460,11 +542,11 @@ mod tests {
             (s.autostart(), s.close_to_tray())
         };
         assert_eq!(options(), (false, false));
-        f.close_to_tray.set_check_state(nwg::CheckBoxState::Checked);
-        send(OnButtonClick, f.close_to_tray.handle);
+        o.close_to_tray.set_check_state(nwg::CheckBoxState::Checked);
+        send(OnButtonClick, o.close_to_tray.handle);
         assert_eq!(options(), (false, true));
-        f.autostart.set_check_state(nwg::CheckBoxState::Checked);
-        send(OnButtonClick, f.autostart.handle);
+        o.autostart.set_check_state(nwg::CheckBoxState::Checked);
+        send(OnButtonClick, o.autostart.handle);
         assert_eq!(options(), (true, true));
         send(OnButtonClick, f.edit.handle);
         for (addr, code, usable) in [
@@ -494,5 +576,15 @@ mod tests {
         }
         assert_eq!(f.connect.text(), "마이크 연결");
         assert!(f.connect.enabled());
+
+        // A language change reaches fixed texts and the message already on screen.
+        o.language.set_selection(Some(2));
+        send(OnComboxBoxSelection, o.language.handle);
+        let t = Language::English.text();
+        assert_eq!(sandbox.settings().language(), Language::English);
+        assert_eq!(f.connect.text(), t.connect);
+        assert_eq!(f.window.text(), t.title);
+        assert_eq!(f.status.text(), fill(t.ended, t.bad_address));
+        assert_eq!(o.language.selection(), Some(2));
     }
 }

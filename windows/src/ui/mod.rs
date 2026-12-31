@@ -2,9 +2,13 @@ mod app;
 mod form;
 mod guide;
 mod instance;
+mod notice;
+mod options;
 mod session;
 mod settings;
+mod text;
 mod tray;
+mod tray_menu;
 mod wave;
 
 use app::App;
@@ -28,11 +32,13 @@ pub fn run() -> Result<(), nwg::NwgError> {
         air_relay::Memory::current().ok(),
         Settings::current().ok(),
     )?);
-    let window = app.window();
-    let handler = app.clone();
-    let events = nwg::full_bind_event_handler(&window, move |event, data, handle| {
-        handler.on_event(event, &data, handle);
+    let events = app.windows().map(|window| {
+        let handler = app.clone();
+        nwg::full_bind_event_handler(&window, move |event, data, handle| {
+            handler.on_event(event, &data, handle);
+        })
     });
+    let [window, _] = app.windows();
     let (created, show) = (instance::taskbar_created(), instance::show_message());
     let receiver = app.clone();
     let messages = nwg::bind_raw_event_handler(&window, MESSAGE_HANDLER, move |_, msg, _, _| {
@@ -46,12 +52,12 @@ pub fn run() -> Result<(), nwg::NwgError> {
     app.start(in_tray);
     nwg::dispatch_thread_events();
     nwg::unbind_raw_event_handler(&messages)?;
-    nwg::unbind_event_handler(&events);
+    for handler in &events {
+        nwg::unbind_event_handler(handler);
+    }
     Ok(())
 }
 
 fn init() -> Result<(), nwg::NwgError> {
-    nwg::init()?;
-    nwg::Font::set_global_family(form::FONT)?;
-    Ok(())
+    nwg::init()
 }
