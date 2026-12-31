@@ -3,6 +3,7 @@ use super::{
     form::{self, Form},
     guide::{guide, Found, Link},
     session::{Ended, Search, Session},
+    settings::Settings,
     tray::{self, Tray},
     wave::Wave,
 };
@@ -22,6 +23,7 @@ pub struct App {
     tray: Tray,
     form: Form,
     memory: Option<Memory>,
+    settings: Option<Settings>,
     controls: Arc<Controls>,
     muted: Cell<bool>,
     /// The user chose to type an address instead of using discovery.
@@ -38,13 +40,14 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(live: bool, memory: Option<Memory>) -> Result<Self, nwg::NwgError> {
-        let form = Form::build(live)?;
+    pub fn new(memory: Option<Memory>, settings: Option<Settings>) -> Result<Self, nwg::NwgError> {
+        let form = Form::build()?;
         tray::decorate(&form.window);
-        Ok(Self {
+        let app = Self {
             tray: Tray::new(form.window.handle),
             form,
             memory,
+            settings,
             controls: Arc::default(),
             muted: Cell::new(false),
             manual: Cell::new(false),
@@ -56,7 +59,20 @@ impl App {
             session: RefCell::new(None),
             search: RefCell::new(None),
             next_search: Cell::new(Instant::now()),
-        })
+        };
+        app.show_settings();
+        Ok(app)
+    }
+    pub fn start(&self, in_tray: bool) {
+        self.form.timer.start();
+        if !in_tray || !self.tray.ensure() {
+            tray::open(&self.form.window);
+        }
+    }
+    pub fn reopen(&self) {
+        // Task Manager may have changed the startup option meanwhile.
+        self.show_settings();
+        tray::reopen(&self.form.window);
     }
     pub fn window(&self) -> nwg::ControlHandle {
         self.form.window.handle
@@ -72,14 +88,14 @@ impl App {
         }
         match event {
             OnInit if handle == f.window.handle => self.show(Link::Idle),
-            OnWindowClose => self.close(),
+            OnWindowClose => self.on_close(data),
             OnWindowMinimize if handle == f.window.handle => {
                 if self.tray.ensure() {
                     f.window.set_visible(false);
                 }
             }
-            OnMenuItemSelected if handle == f.open.handle => tray::reopen(&f.window),
-            OnMenuItemSelected if handle == f.quit.handle => f.window.close(),
+            OnMenuItemSelected if handle == f.open.handle => self.reopen(),
+            OnMenuItemSelected if handle == f.quit.handle => self.quit(),
             OnPaint if handle == f.canvas.handle => {
                 let paint = data.on_paint();
                 let ps = paint.begin_paint();
@@ -87,6 +103,9 @@ impl App {
                 paint.end_paint(&ps);
             }
             OnButtonClick if handle == f.connect.handle => self.toggle(),
+            OnButtonClick if handle == f.autostart.handle || handle == f.close_to_tray.handle => {
+                self.save_settings();
+            }
             OnButtonClick if handle == f.mute.handle => self.toggle_mute(),
             OnButtonClick if handle == f.reset.handle => {
                 f.slider.set_pos(form::VOLUME_DEFAULT);
@@ -104,7 +123,7 @@ impl App {
     fn on_tray(&self, event: nwg::Event) {
         match event {
             OnMousePress(nwg::MousePressEvent::MousePressLeftUp) => {
-                tray::reopen(&self.form.window);
+                self.reopen();
             }
             OnContextMenu => {
                 let (x, y) = nwg::GlobalCursor::position();
@@ -279,7 +298,57 @@ impl App {
         self.next_search.set(Instant::now());
         self.show(Link::Idle);
     }
-    fn close(&self) {
+    fn show_settings(&self) {
+        let f = &self.form;
+        for (check, on) in [
+            (
+                &f.autostart,
+                self.settings.as_ref().map(Settings::autostart),
+            ),
+            (
+                &f.close_to_tray,
+                self.settings.as_ref().map(Settings::close_to_tray),
+            ),
+        ] {
+            check.set_enabled(on.is_some());
+            check.set_check_state(if on == Some(true) {
+                nwg::CheckBoxState::Checked
+            } else {
+                nwg::CheckBoxState::Unchecked
+            });
+        }
+    }
+    fn save_settings(&self) {
+        let f = &self.form;
+        let Some(settings) = &self.settings else {
+            return;
+        };
+        let checked = |v: &nwg::CheckBox| v.check_state() == nwg::CheckBoxState::Checked;
+        let (autostart, close_to_tray) = (checked(&f.autostart), checked(&f.close_to_tray));
+        let mut saved = Ok(());
+        if autostart != settings.autostart() {
+            saved = settings.set_autostart(autostart);
+        }
+        if close_to_tray != settings.close_to_tray() {
+            saved = saved.and(settings.set_close_to_tray(close_to_tray));
+        }
+        if saved.is_err() {
+            f.status.set_text("설정을 저장하지 못했습니다.");
+            self.show_settings();
+        }
+    }
+    fn on_close(&self, data: &nwg::EventData) {
+        let keep = self.settings.as_ref().is_some_and(Settings::close_to_tray);
+        if keep && self.tray.ensure() {
+            if let nwg::EventData::OnWindowClose(close) = data {
+                close.close(false);
+            }
+            self.form.window.set_visible(false);
+        } else {
+            self.quit();
+        }
+    }
+    fn quit(&self) {
         self.session.take();
         self.search.take();
         self.tray.remove();
@@ -373,11 +442,12 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{super::settings::tests::Sandbox, *};
     #[test]
     fn hidden_window_validates_input_and_recovers_after_failure() {
         super::super::init().unwrap();
-        let app = App::new(false, None).unwrap();
+        let sandbox = Sandbox::new("app");
+        let app = App::new(None, Some(sandbox.settings())).unwrap();
         let f = &app.form;
         let send = |event, handle| app.on_event(event, &nwg::EventData::NoData, handle);
         assert!(!f.window.visible());
@@ -385,6 +455,17 @@ mod tests {
             (f.slider.range_min(), f.slider.pos(), f.slider.range_max()),
             (0, 100, 200)
         );
+        let options = || {
+            let s = sandbox.settings();
+            (s.autostart(), s.close_to_tray())
+        };
+        assert_eq!(options(), (false, false));
+        f.close_to_tray.set_check_state(nwg::CheckBoxState::Checked);
+        send(OnButtonClick, f.close_to_tray.handle);
+        assert_eq!(options(), (false, true));
+        f.autostart.set_check_state(nwg::CheckBoxState::Checked);
+        send(OnButtonClick, f.autostart.handle);
+        assert_eq!(options(), (true, true));
         send(OnButtonClick, f.edit.handle);
         for (addr, code, usable) in [
             ("", "", false),

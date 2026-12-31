@@ -3,6 +3,7 @@ use super::wave;
 use native_windows_gui as nwg;
 use std::time::Duration;
 
+const TITLE: &str = "Air Relay  ·  Wi-Fi 마이크";
 pub const FONT: &str = "Malgun Gothic";
 pub const CLOCK_IDLE: &str = "00:00:00";
 pub const PEAK_IDLE: &str = "피크  — dBFS";
@@ -32,20 +33,21 @@ pub struct Form {
     pub slider: nwg::TrackBar,
     pub reset: nwg::Button,
     pub mute: nwg::Button,
+    pub autostart: nwg::CheckBox,
+    pub close_to_tray: nwg::CheckBox,
     pub timer: nwg::AnimationTimer,
     pub menu: nwg::Menu,
     pub open: nwg::MenuItem,
     pub quit: nwg::MenuItem,
     /// Dropping a label destroys it, so the fixed ones are kept here.
-    _captions: [nwg::Label; 4],
+    _captions: [nwg::Label; 5],
     // Last: controls must be destroyed before their window.
     pub window: nwg::Window,
 }
 
 impl Form {
-    /// `live` shows the window and starts its timer.
-    pub fn build(live: bool) -> Built<Self> {
-        let window = window(live)?;
+    pub fn build() -> Built<Self> {
+        let window = window()?;
         let win = &window;
         let mut large = nwg::Font::default();
         nwg::Font::builder()
@@ -82,13 +84,17 @@ impl Form {
             reset: button(win, (368, 496), (119, 36), "100% 복원")?,
             mute: button(win, (499, 496), (125, 36), "음소거")?,
 
-            timer: timer(win, live)?,
+            autostart: check_box(win, (90, 548), (250, 28), "Windows 시작 시 자동 실행")?,
+            close_to_tray: check_box(win, (350, 548), (274, 28), "창을 닫으면 트레이로 숨기기")?,
+
+            timer: timer(win)?,
             open: menu_item(&menu, "열기")?,
             quit: menu_item(&menu, "종료")?,
             menu,
             _captions: [
                 label(win, (24, 101), (100, 26), "휴대폰 주소")?,
                 label(win, (24, 149), (100, 26), "연결 코드")?,
+                label(win, (24, 550), (60, 26), "설정")?,
                 label(win, (24, 300), (300, 24), "출력 파형  ·  최근 3초")?,
                 label(
                     win,
@@ -106,16 +112,28 @@ pub fn volume_text(percent: usize) -> String {
     format!("출력 음량  {percent}%")
 }
 
-fn window(visible: bool) -> Built<nwg::Window> {
-    let mut flags = nwg::WindowFlags::WINDOW | nwg::WindowFlags::MINIMIZE_BOX;
-    if visible {
-        flags |= nwg::WindowFlags::VISIBLE;
-    }
+/// Built hidden so that the caller decides between the window and the tray.
+fn window() -> Built<nwg::Window> {
     let mut v = nwg::Window::default();
     nwg::Window::builder()
-        .title("Air Relay  ·  Wi-Fi 마이크")
-        .size((648, 552))
-        .flags(flags)
+        .title(TITLE)
+        .size((648, 596))
+        .flags(nwg::WindowFlags::WINDOW | nwg::WindowFlags::MINIMIZE_BOX)
+        .build(&mut v)?;
+    Ok(v)
+}
+fn check_box(
+    win: &nwg::Window,
+    at: (i32, i32),
+    size: (i32, i32),
+    text: &str,
+) -> Built<nwg::CheckBox> {
+    let mut v = nwg::CheckBox::default();
+    nwg::CheckBox::builder()
+        .parent(win)
+        .position(at)
+        .size(size)
+        .text(text)
         .build(&mut v)?;
     Ok(v)
 }
@@ -194,12 +212,12 @@ fn slider(win: &nwg::Window) -> Built<nwg::TrackBar> {
         .build(&mut v)?;
     Ok(v)
 }
-fn timer(win: &nwg::Window, active: bool) -> Built<nwg::AnimationTimer> {
+fn timer(win: &nwg::Window) -> Built<nwg::AnimationTimer> {
     let mut v = nwg::AnimationTimer::default();
     nwg::AnimationTimer::builder()
         .parent(win)
         .interval(TICK)
-        .active(active)
+        .active(false)
         .build(&mut v)?;
     Ok(v)
 }

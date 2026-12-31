@@ -3,9 +3,9 @@ use std::cell::RefCell;
 use winapi::um::libloaderapi::GetModuleHandleW;
 use winapi::um::shellapi::{Shell_NotifyIconW, NIM_MODIFY, NOTIFYICONDATAW};
 use winapi::um::winuser::{
-    GetSystemMetrics, LoadImageW, RegisterWindowMessageW, SendMessageW, SetForegroundWindow,
-    ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_SHARED, MAKEINTRESOURCEW, SM_CXICON, SM_CXSMICON,
-    SM_CYICON, SM_CYSMICON, WM_SETICON,
+    GetSystemMetrics, LoadImageW, SendMessageW, SetForegroundWindow, ShowWindow, ICON_BIG,
+    ICON_SMALL, IMAGE_ICON, LR_SHARED, MAKEINTRESOURCEW, SM_CXICON, SM_CXSMICON, SM_CYICON,
+    SM_CYSMICON, SW_SHOWDEFAULT, WM_SETICON,
 };
 
 /// Loads the icon embedded by build.rs at the size Windows asks for.
@@ -38,12 +38,6 @@ pub fn decorate(window: &nwg::Window) {
         let icon = icon(width, height);
         unsafe { SendMessageW(hwnd, WM_SETICON, kind as usize, icon.handle as isize) };
     }
-}
-
-/// Broadcast by Explorer when it restarts and has lost every tray icon.
-pub fn taskbar_created() -> u32 {
-    let name: Vec<u16> = "TaskbarCreated\0".encode_utf16().collect();
-    unsafe { RegisterWindowMessageW(name.as_ptr()) }
 }
 
 pub struct Tray {
@@ -106,6 +100,13 @@ impl Tray {
     }
 }
 
+/// First appearance, in the state the launcher asked for.
+pub fn open(window: &nwg::Window) {
+    if let Some(hwnd) = window.handle.hwnd() {
+        unsafe { ShowWindow(hwnd, SW_SHOWDEFAULT) };
+    }
+}
+
 pub fn reopen(window: &nwg::Window) {
     window.restore();
     if let Some(hwnd) = window.handle.hwnd() {
@@ -120,6 +121,5 @@ mod tests {
     fn embedded_icon_loads() {
         assert!(!icon(SM_CXSMICON, SM_CYSMICON).handle.is_null());
         assert!(!icon(SM_CXICON, SM_CYICON).handle.is_null());
-        assert_ne!(taskbar_created(), 0);
     }
 }
