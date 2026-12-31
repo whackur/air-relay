@@ -1,4 +1,4 @@
-use air_relay::Level;
+use air_relay::audio::Level;
 use std::collections::VecDeque;
 use winapi::shared::windef::HDC;
 use winapi::um::wingdi::{StretchDIBits, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, SRCCOPY};
@@ -7,15 +7,6 @@ pub const W: usize = 600;
 pub const H: usize = 125;
 const GREEN: u32 = 0x45e0bc;
 const RED: u32 = 0xff736a;
-
-pub fn elapsed(seconds: u64) -> String {
-    format!(
-        "{:02}:{:02}:{:02}",
-        seconds / 3600,
-        seconds / 60 % 60,
-        seconds % 60
-    )
-}
 
 pub struct Wave(VecDeque<Level>);
 impl Default for Wave {
@@ -97,9 +88,5 @@ mod tests {
             wave.push(Level::default());
         }
         assert!(!wave.pixels().contains(&RED));
-    }
-    #[test]
-    fn duration_includes_hours() {
-        assert_eq!(elapsed(3661), "01:01:01");
     }
 }

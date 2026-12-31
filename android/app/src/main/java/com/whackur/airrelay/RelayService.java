@@ -4,29 +4,26 @@ import android.Manifest;
 import android.app.*;
 import android.content.*;
 import android.content.pm.PackageManager;
-import android.media.*;
 import android.net.*;
 import android.net.wifi.WifiManager;
-
-import java.util.Locale;
 import android.os.*;
 
 import java.io.*;
 import java.net.*;
 import javax.net.ssl.*;
 
-public final class RelayService extends Service {
+public final class RelayService extends Service implements Microphone.Gain {
+    static final String IDLE = "시작을 누르면 PC가 이 휴대폰을 찾습니다.";
+    private static final int NOTIFICATION = 1, TLS_TIMEOUT_MS = 5000, HANDSHAKE_LIMIT_MS = 6000, FRAME_TIMEOUT_MS = 4000;
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private static final String GUIDE = "같은 Wi-Fi의 PC에서 자동 탐색을 시작하세요.\n첫 연결만 코드를 입력하면 등록된 PC는 이후 자동 확인됩니다.\n찾지 못하면 IPv4를 직접 입력하세요.";
+    private static final String GUIDE = "PC에서 Air Relay를 열면 이 휴대폰을 자동으로 찾습니다.\n코드는 첫 연결이나 PC가 물어볼 때만 입력하세요.";
     private static final String STOP = "com.whackur.airrelay.STOP";
     private Session current;
     private PowerManager.WakeLock wake;
     volatile int gain = 100;
     volatile boolean muted;
-    String status = "시작을 누르면 PC 연결을 기다립니다.", hint = GUIDE, address = "";
-    final int[] lows = new int[100], highs = new int[100];
-    int next, peak, displayedPeak;
-    long clipUntil, nextMeter, frames;
+    String status = IDLE, hint = GUIDE, address = "";
+    final LevelHistory levels = new LevelHistory();
 
     final class Local extends Binder {
         RelayService service() { return RelayService.this; }
@@ -69,8 +66,10 @@ public final class RelayService extends Service {
     private void setStatus(String value) {
         if (status.equals(value)) return;
         status = value;
-        if (active()) getSystemService(NotificationManager.class).notify(1, notification());
+        if (active()) getSystemService(NotificationManager.class).notify(NOTIFICATION, notification());
     }
+    @Override public int percent() { return gain; }
+    @Override public boolean muted() { return muted; }
     void controls(int value, boolean mute) {
         gain = value;
         muted = mute;
@@ -79,29 +78,15 @@ public final class RelayService extends Service {
     private void streamingStatus() {
         setStatus(muted || gain == 0 ? "연결됨 · 무음 전송 중" : "연결됨 · 마이크 전송 중");
     }
-    private void add(int low, int high, boolean clipped, long now) {
-        lows[next] = low;
-        highs[next] = high;
-        next = (next + 1) % lows.length;
-        frames++;
-        peak = Math.max(peak, Math.max(-low, high));
-        if (clipped) clipUntil = now + 1000;
-        if (now >= nextMeter) {
-            displayedPeak = peak;
-            peak = 0;
-            nextMeter = now + 100;
-        }
-    }
-
     // Only the resumed Activity calls this local binder path; intents cannot initiate recording.
     void begin() {
         if (active()) return;
-        WifiLink link = wifi();
+        WifiLink link = WifiLink.find(getSystemService(ConnectivityManager.class));
         if (link == null) { status = "사설 Wi-Fi에 연결한 뒤 다시 시도하세요."; return; }
         try {
             startService(new Intent(this, RelayService.class));
             status = "연결 준비 중…";
-            startForeground(1, notification());
+            startForeground(NOTIFICATION, notification());
             wake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AirRelay:session");
             wake.acquire();
             current = new Session(link);
@@ -123,10 +108,7 @@ public final class RelayService extends Service {
         wake = null;
         stopForeground(STOP_FOREGROUND_REMOVE);
         hint = GUIDE;
-        java.util.Arrays.fill(lows, 0);
-        java.util.Arrays.fill(highs, 0);
-        next = peak = displayedPeak = 0;
-        frames = clipUntil = nextMeter = 0;
+        levels.clear();
     }
 
     private static synchronized byte[] identity(SharedPreferences prefs) throws IOException {
@@ -139,33 +121,10 @@ public final class RelayService extends Service {
         return value;
     }
 
-    private static final class WifiLink {
-        final Network network;
-        final LinkAddress link;
-        WifiLink(Network network, LinkAddress link) { this.network = network; this.link = link; }
-        boolean matches(WifiLink other) {
-            return other != null && network.equals(other.network) && link.equals(other.link);
-        }
-    }
-
-    @SuppressWarnings("deprecation")
-    private WifiLink wifi() {
-        ConnectivityManager cm = getSystemService(ConnectivityManager.class);
-        for (Network network : cm.getAllNetworks()) {
-            NetworkCapabilities caps = cm.getNetworkCapabilities(network);
-            if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
-                    || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) continue;
-            LinkProperties links = cm.getLinkProperties(network);
-            if (links != null) for (LinkAddress link : links.getLinkAddresses())
-                if (Wire.privateIp(link.getAddress())) return new WifiLink(network, link);
-        }
-        return null;
-    }
-
     private final Runnable refresh = new Runnable() {
         public void run() {
-            WifiLink wifi = wifi();
-            address = (wifi == null ? "Wi-Fi 사설 IPv4 없음" : "Wi-Fi IPv4   " + wifi.link.getAddress().getHostAddress());
+            WifiLink wifi = WifiLink.find(getSystemService(ConnectivityManager.class));
+            address = wifi == null ? "Wi-Fi에 연결되어 있지 않습니다" : "이 휴대폰 주소   " + wifi.link.getAddress().getHostAddress();
             if (current != null && !current.wifi.matches(wifi)) stopSession("Wi-Fi 연결이 변경되었습니다.");
             long now = SystemClock.elapsedRealtime();
             if (current != null && now > current.deadline)
@@ -195,7 +154,7 @@ public final class RelayService extends Service {
         private void manualOnly(String reason) {
             ui.post(() -> {
                 if (current == this && waiting)
-                    hint = ("자동 탐색 오류 · " + reason + "\nPC에 IPv4와 코드를 직접 입력하세요.");
+                    hint = "자동 탐색 오류 · " + reason + "\nPC에서 직접 입력을 누르고 아래 주소만 넣으세요. 포트 번호는 필요 없습니다.";
             });
         }
 
@@ -214,22 +173,29 @@ public final class RelayService extends Service {
 
         private void startDiscovery() {
             DatagramSocket socket;
+            boolean vpn;
             try {
-                socket = Discovery.open(Discovery.PORT, wifi.network::bindSocket, () ->
-                        wifi.network.equals(getSystemService(ConnectivityManager.class).getActiveNetwork()));
+                ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+                Network active = cm.getActiveNetwork();
+                NetworkCapabilities caps = cm.getNetworkCapabilities(active);
+                // A VPN may forbid explicit network selection but permit local Wi-Fi routes.
+                vpn = caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
+                socket = Discovery.open(Discovery.PORT, wifi.network::bindSocket,
+                        () -> wifi.network.equals(active) || vpn);
             } catch (IOException | RuntimeException unavailable) {
-                manualOnly("UDP 열기 · " + unavailable.getClass().getSimpleName());
+                manualOnly("UDP 열기 · " + (unavailable instanceof SocketException
+                        ? unavailable.getMessage() : unavailable.getClass().getSimpleName()));
                 return;
             }
             WifiManager.MulticastLock held = optionalLock();
-            discovery = new Discovery(socket, ip, wifi.link.getPrefixLength(),
+            discovery = new Discovery(socket, ip, wifi.link.getPrefixLength(), vpn,
                     () -> { if (held != null) releaseLock(held); }, () -> manualOnly("UDP 송수신"));
             if (stopped) stopDiscovery();
             else {
                 discovery.start();
                 ui.post(() -> {
                     if (current == this && waiting && !socket.isClosed())
-                        hint = ((held == null ? "자동 탐색 대기 · Wi-Fi 수신 제한 가능" : "자동 탐색 대기 중") + "\n" + GUIDE);
+                        hint = (held == null ? "자동 탐색이 제한될 수 있습니다.\n" : "") + GUIDE;
                 });
             }
         }
@@ -276,10 +242,10 @@ public final class RelayService extends Service {
                         if (stopped || !Wire.privateIp(raw.getInetAddress())) continue;
                         stopDiscovery();
                         raw.setTcpNoDelay(true);
-                        deadline = SystemClock.elapsedRealtime() + 6000;
+                        deadline = SystemClock.elapsedRealtime() + HANDSHAKE_LIMIT_MS;
                         show("PC 인증 중 · 마이크 꺼짐");
                         try (InputStream pem = getAssets().open("pc-cert.pem");
-                             SSLSocket tls = Wire.authenticate(raw, pem, 5000, Build.VERSION.SDK_INT >= 29)) {
+                             SSLSocket tls = Wire.authenticate(raw, pem, TLS_TIMEOUT_MS, Build.VERSION.SDK_INT >= 29)) {
                             if (stopped) return;
                             OutputStream out = tls.getOutputStream();
                             if (Build.VERSION.SDK_INT >= 29 && Wire.V2.equals(tls.getApplicationProtocol()))
@@ -292,7 +258,7 @@ public final class RelayService extends Service {
                 }
             } catch (SSLHandshakeException e) { result = "PC 인증 실패 · 인증서를 확인하세요."; }
               catch (SocketTimeoutException e) { result = "PC 인증 시간이 초과되었습니다."; }
-              catch (BindException e) { result = "포트를 열 수 없습니다. 다시 시도하세요."; }
+              catch (BindException e) { result = "이전 연결을 정리하는 중입니다. 잠시 뒤 다시 시작하세요."; }
               catch (SecurityException | IllegalStateException | IllegalArgumentException e) { result = "마이크를 사용할 수 없습니다. 권한과 다른 앱을 확인하세요."; }
               catch (Exception e) { result = "연결 오류 · Wi-Fi와 PC를 확인하고 다시 시작하세요."; }
             finally {
@@ -303,51 +269,22 @@ public final class RelayService extends Service {
         }
 
         private void capture(OutputStream out) throws Exception {
-            int mono = AudioFormat.CHANNEL_IN_MONO, format = AudioFormat.ENCODING_PCM_16BIT;
-            int min = AudioRecord.getMinBufferSize(Wire.RATE, mono, format);
-            if (min <= 0) throw new IllegalStateException();
-            if (stopped) return;
-            AudioRecord mic = new AudioRecord(MediaRecorder.AudioSource.MIC, Wire.RATE, mono, format,
-                    Math.max(min, Wire.SAMPLES * 8));
-            try {
-                if (stopped) return;
-                mic.startRecording();
-                if (mic.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) throw new IllegalStateException();
-                AudioLevel level = new AudioLevel();
-                short[] pcm = new short[Wire.SAMPLES];
-                byte[] bytes = new byte[pcm.length * 2];
-                int used = 0;
-                while (!stopped) {
-                    int n = mic.read(pcm, used, pcm.length - used, AudioRecord.READ_NON_BLOCKING);
-                    if (n < 0) throw new IllegalStateException();
-                    if (n == 0) { Thread.sleep(4); continue; }
-                    used += n;
-                    if (used == pcm.length && !stopped) {
-                        level.apply(pcm, gain, muted);
-                        if (stopped) return;
-                        Wire.frame(out, pcm, bytes);
-                        long now = SystemClock.elapsedRealtime();
-                        deadline = now + 4000;
-                        if (started == 0) {
-                            started = now;
-                            ui.post(() -> {
-                                if (current != this) return;
-                                streamingStatus();
-                                hint = ("전송을 마치려면 종료를 누르세요.");
-                            });
-                        }
-                        int low = level.low, high = level.high;
-                        boolean clipped = level.clipped;
-                        ui.post(() -> {
-                            if (current == this) add(low, high, clipped, now);
-                        });
-                        used = 0;
-                    }
+            Microphone.stream(out, RelayService.this, () -> stopped, (level, now) -> {
+                deadline = now + FRAME_TIMEOUT_MS;
+                if (started == 0) {
+                    started = now;
+                    ui.post(() -> {
+                        if (current != this) return;
+                        streamingStatus();
+                        hint = "전송을 마치려면 종료를 누르세요.";
+                    });
                 }
-            } finally {
-                try { if (mic.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) mic.stop(); }
-                finally { mic.release(); }
-            }
+                int low = level.low, high = level.high;
+                boolean clipped = level.clipped;
+                ui.post(() -> {
+                    if (current == this) levels.add(low, high, clipped, now);
+                });
+            });
         }
     }
 }

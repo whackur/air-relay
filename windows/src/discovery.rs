@@ -1,13 +1,28 @@
-use std::net::Ipv4Addr;
+//! Finds phones on the LAN over UDP. Answers are candidates, not authenticated devices.
+use ring::rand::{generate, SystemRandom};
+use std::{
+    collections::BTreeSet,
+    net::{Ipv4Addr, SocketAddr, UdpSocket},
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant},
+};
+
+const PORT: u16 = 49383;
+const LISTEN: Duration = Duration::from_millis(900);
+const POLL: Duration = Duration::from_millis(30);
+const MAX_PHONES: usize = 64;
+
+pub(crate) fn nonce() -> Result<u64, ring::error::Unspecified> {
+    Ok(u64::from_be_bytes(generate(&SystemRandom::new())?.expose()))
+}
+
 struct Probe {
     request: String,
     reply: String,
 }
 impl Probe {
-    fn new() -> Result<Self, getrandom::Error> {
-        let mut bytes = [0; 8];
-        getrandom::getrandom(&mut bytes)?;
-        let nonce = u64::from_be_bytes(bytes);
+    fn new() -> Result<Self, ring::error::Unspecified> {
+        let nonce = nonce()?;
         Ok(Self {
             request: format!("AIRRELAY/1 DISCOVER {nonce:016x}"),
             reply: format!("AIRRELAY/1 READY {nonce:016x}"),
@@ -18,21 +33,12 @@ impl Probe {
     }
 }
 
-use std::{
-    collections::BTreeSet,
-    net::{SocketAddr, UdpSocket},
-    sync::atomic::{AtomicBool, Ordering},
-    time::{Duration, Instant},
-};
-
-pub fn autofill(manual: bool, candidates: &[Ipv4Addr]) -> Option<String> {
-    if manual {
-        None
-    } else if let [ip] = candidates {
-        Some(ip.to_string())
-    } else {
-        Some(String::new())
-    }
+/// Keeps the current choice while it is still listed; otherwise only a sole candidate is chosen.
+pub fn pick(current: Option<Ipv4Addr>, candidates: &[Ipv4Addr]) -> Option<usize> {
+    candidates
+        .iter()
+        .position(|ip| Some(*ip) == current)
+        .or((candidates.len() == 1).then_some(0))
 }
 
 // On Windows the adapter prefix list can start with a host route. Use OnLinkPrefixLength.
@@ -44,12 +50,6 @@ fn broadcast(ip: Ipv4Addr, prefix: u8) -> Option<Ipv4Addr> {
     dst.is_private().then_some(dst)
 }
 
-pub fn scan(cancel: &AtomicBool) -> Result<Vec<Ipv4Addr>, &'static str> {
-    scan_port(cancel, 49383)
-}
-fn scan_port(cancel: &AtomicBool, port: u16) -> Result<Vec<Ipv4Addr>, &'static str> {
-    search(cancel, port, None).map(|v| v.addresses)
-}
 pub struct Results {
     pub addresses: Vec<Ipv4Addr>,
     pub unconfirmed: bool,
@@ -74,14 +74,8 @@ fn on_link(local: Ipv4Addr, prefix: u8, phone: Ipv4Addr) -> bool {
     phone.is_private() && phone != local && phone.to_bits() > network && phone < dst
 }
 pub fn discover(cancel: &AtomicBool) -> Result<Results, &'static str> {
-    if cancel.load(Ordering::Relaxed) {
-        return Ok(Results::new(vec![], None));
-    }
-    search(
-        cancel,
-        49383,
-        crate::Memory::current().ok().and_then(|s| s.last()),
-    )
+    let last = crate::Memory::current().ok().and_then(|s| s.last());
+    search(cancel, PORT, last)
 }
 fn search(cancel: &AtomicBool, port: u16, last: Option<Ipv4Addr>) -> Result<Results, &'static str> {
     let mut fallback = None;
@@ -119,7 +113,7 @@ fn search(cancel: &AtomicBool, port: u16, last: Option<Ipv4Addr>) -> Result<Resu
     if sockets.is_empty() && fallback.is_none() {
         return Err("사설 LAN 탐색 불가");
     }
-    let until = Instant::now() + Duration::from_millis(900);
+    let until = Instant::now() + LISTEN;
     let mut found = BTreeSet::new();
     let mut data = [0; 128];
     'receive: while Instant::now() < until && !cancelled() {
@@ -130,14 +124,14 @@ fn search(cancel: &AtomicBool, port: u16, last: Option<Ipv4Addr>) -> Result<Resu
                 };
                 if probe.accept(*from.ip(), &data[..n]) {
                     found.insert(*from.ip());
-                    if found.len() >= 64 {
+                    if found.len() >= MAX_PHONES {
                         break 'receive;
                     }
                 }
             }
         }
 
-        std::thread::sleep(Duration::from_millis(30));
+        std::thread::sleep(POLL);
     }
     Ok(Results::new(found.into_iter().collect(), fallback))
 }
@@ -165,17 +159,19 @@ mod tests {
     }
 
     #[test]
-    fn only_fill_unedited_single_result() {
+    fn picks_sole_phone_and_keeps_choice() {
         let a = Ipv4Addr::new(10, 0, 0, 1);
         let b = Ipv4Addr::new(10, 0, 0, 2);
-        assert_eq!(autofill(false, &[a]), Some(a.to_string()));
-        assert_eq!(autofill(false, &[a, b]), Some(String::new()));
-        assert_eq!(autofill(true, &[b]), None);
-        assert_eq!(autofill(true, &[]), None);
+        assert_eq!(pick(None, &[a]), Some(0));
+        assert_eq!(pick(None, &[a, b]), None);
+        assert_eq!(pick(Some(b), &[a, b]), Some(1));
+        assert_eq!(pick(Some(b), &[a]), Some(0));
+        assert_eq!(pick(Some(a), &[]), None);
     }
     #[test]
     fn cancelled_scan_never_sends() {
-        assert!(scan(&AtomicBool::new(true)).unwrap().is_empty());
+        let found = search(&AtomicBool::new(true), PORT, None).unwrap();
+        assert!(found.addresses.is_empty());
     }
 
     #[test]
@@ -216,23 +212,26 @@ mod tests {
             }
             from.ip()
         });
-        let hits = scan_port(&AtomicBool::new(false), port).unwrap();
+        let hits = search(&AtomicBool::new(false), port, None)
+            .unwrap()
+            .addresses;
         let source = peer.join().unwrap();
         assert_eq!(hits.iter().filter(|&&ip| ip == source).count(), 1);
     }
-}
-#[test]
-fn fallback_only_on_same_lan() {
-    let local = Ipv4Addr::new(192, 168, 1, 129);
-    let phone = Ipv4Addr::new(192, 168, 1, 140);
-    assert!(on_link(local, 25, phone));
-    for n in [0, 12, 128, 129, 255] {
-        assert!(!on_link(local, 25, Ipv4Addr::new(192, 168, 1, n)));
+
+    #[test]
+    fn fallback_only_on_same_lan() {
+        let local = Ipv4Addr::new(192, 168, 1, 129);
+        let phone = Ipv4Addr::new(192, 168, 1, 140);
+        assert!(on_link(local, 25, phone));
+        for n in [0, 12, 128, 129, 255] {
+            assert!(!on_link(local, 25, Ipv4Addr::new(192, 168, 1, n)));
+        }
+        let result = Results::new(vec![], Some(phone));
+        assert!(result.unconfirmed);
+        assert_eq!(result.addresses, [phone]);
+        let live = Results::new(vec![local], Some(phone));
+        assert!(!live.unconfirmed);
+        assert_eq!(live.addresses, [local]);
     }
-    let result = Results::new(vec![], Some(phone));
-    assert!(result.unconfirmed);
-    assert_eq!(result.addresses, [phone]);
-    let live = Results::new(vec![local], Some(phone));
-    assert!(!live.unconfirmed);
-    assert_eq!(live.addresses, [local]);
 }

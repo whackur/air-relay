@@ -8,7 +8,7 @@ import java.security.cert.X509Certificate;
 import javax.net.ssl.*;
 
 final class Wire {
-    static final int RATE = 48000, SAMPLES = RATE / 50;
+    static final int RATE = 48000, SAMPLES = RATE / 50, FRAME_BYTES = SAMPLES * 2;
 
     static String code() {
         return String.format(java.util.Locale.ROOT, "%06d", new SecureRandom().nextInt(1000000));

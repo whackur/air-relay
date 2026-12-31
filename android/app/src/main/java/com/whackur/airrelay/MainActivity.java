@@ -10,11 +10,10 @@ import android.os.*;
 import android.view.*;
 import android.widget.*;
 
-
 public final class MainActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private LinearLayout column;
-    private TextView address, code, status;
+    private TextView address, code, codeTitle, status;
     private Button button, mute;
     private TextView timer, meter, volume, hint;
     private Waveform waveform;
@@ -49,13 +48,14 @@ public final class MainActivity extends Activity {
         scroll.addView(column);
         setContentView(scroll);
         line("Air Relay", 28, INK);
-        status = line("시작을 누르면 PC 연결을 기다립니다.", 16, TEAL);
+        status = line(RelayService.IDLE, 16, TEAL);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         timer = line("전송 시간   00:00:00", 15, GREY);
-        address = line("", 17, INK);
+        codeTitle = line("연결 코드", 15, GREY);
         code = line("—", 30, TEAL);
         code.setLetterSpacing(0.12f);
         hint = line("", 14, GREY);
+        address = line("", 14, GREY);
         button = new Button(this);
         button.setText("시작");
         button.setTextSize(19);
@@ -63,13 +63,13 @@ public final class MainActivity extends Activity {
         button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(TEAL));
         column.addView(button, -1, dp(58));
         line("전송 파형  ·  48 kHz 모노", 15, GREY);
-        waveform = new Waveform();
+        waveform = new Waveform(this);
         column.addView(waveform, -1, dp(94));
         meter = line("피크 —  ·  연결 후 표시", 15, GREY);
         volume = line("마이크 전송 음량   100%", 17, INK);
         slider = new SeekBar(this);
         slider.setContentDescription("마이크 전송 음량, 0에서 200퍼센트");
-        slider.setMax(200);
+        slider.setMax(AudioLevel.MAX_PERCENT);
         slider.setProgress(100);
         slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar view, int value, boolean user) {
@@ -188,9 +188,14 @@ public final class MainActivity extends Activity {
     }
     private void render() {
         if (relay == null) return;
+        LevelHistory levels = relay.levels;
         text(status, relay.status);
         text(hint, relay.hint);
         text(code, relay.code());
+        // The code only matters while a PC may ask for it.
+        int waiting = relay.active() && relay.started() == 0 ? View.VISIBLE : View.GONE;
+        codeTitle.setVisibility(waiting);
+        code.setVisibility(waiting);
         text(address, relay.address);
         text(button, relay.active() ? "종료" : "시작");
         long now = SystemClock.elapsedRealtime(), start = relay.started();
@@ -199,42 +204,19 @@ public final class MainActivity extends Activity {
             lastSecond = seconds;
             timer.setText(String.format(Locale.ROOT, "전송 시간   %02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60));
         }
-        if (lastFrame == relay.frames) return;
-        lastFrame = relay.frames;
-        waveform.invalidate();
+        if (lastFrame == levels.frames) return;
+        lastFrame = levels.frames;
+        waveform.show(levels);
         if (start == 0) {
             meter.setTextColor(GREY);
             meter.setText("피크 —  ·  연결 후 표시");
-        } else if (lastMeter != relay.nextMeter) {
-            lastMeter = relay.nextMeter;
-            int peak = relay.displayedPeak;
-            boolean clip = now < relay.clipUntil;
+        } else if (lastMeter != levels.meterUpdates) {
+            lastMeter = levels.meterUpdates;
+            int peak = levels.displayedPeak;
+            boolean clip = levels.clipping(now);
             String db = peak == 0 ? "−∞" : String.format(Locale.ROOT, "%.1f", 20 * Math.log10(peak / 32768.0));
             meter.setText("피크 " + db + " dBFS  ·  " + (clip ? "클리핑 발생" : "클리핑 없음"));
             meter.setTextColor(clip ? 0xffb3261e : TEAL);
         }
     }
-    private final class Waveform extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        Waveform() { super(MainActivity.this); }
-        @Override protected void onDraw(Canvas canvas) {
-            if (relay == null) return;
-            int[] lows = relay.lows, highs = relay.highs;
-            int next = relay.next;
-            float mid = getHeight() / 2f, step = getWidth() / (float) lows.length;
-            paint.setColor(INK);
-            canvas.drawRoundRect(0, 0, getWidth(), getHeight(), dp(12), dp(12), paint);
-            paint.setColor(0xff486377);
-            paint.setStrokeWidth(dp(1));
-            canvas.drawLine(dp(4), mid, getWidth() - dp(4), mid, paint);
-            paint.setColor(0xff68e1cd);
-            paint.setStrokeWidth(step * .72f);
-            for (int i = 0; i < lows.length; i++) {
-                int pos = (next + i) % lows.length;
-                float x = (i + .5f) * step;
-                canvas.drawLine(x, mid - mid * highs[pos] / 32768f, x, mid - mid * lows[pos] / 32768f, paint);
-            }
-        }
-    }
-
 }
