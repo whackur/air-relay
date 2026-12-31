@@ -5,6 +5,12 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 
 final class Discovery extends Thread implements java.io.Closeable {
+    static final int PORT = 49383;
+    private static final String QUERY = "AIRRELAY/1 DISCOVER ";
+    private static final int LENGTH = QUERY.length() + 16;
+    private static final String ANSWER = "AIRRELAY/1 READY ";
+    private static final int OPEN_ATTEMPTS = 3, RETRY_MS = 250;
+
     private final DatagramSocket socket;
     private final InetAddress ip;
     private final int prefix;
@@ -60,7 +66,7 @@ final class Discovery extends Thread implements java.io.Closeable {
 
     static DatagramSocket open(int port, Binder network, java.util.function.BooleanSupplier useSystemRoute)
             throws java.io.IOException {
-        for (int attempt = 0; ; attempt++) {
+        for (int attempt = 1; ; attempt++) {
             String stage = "탐색 준비";
             try {
                 // Bind directly without requiring SO_REUSEADDR or sharing the discovery port.
@@ -74,13 +80,13 @@ final class Discovery extends Thread implements java.io.Closeable {
                     throw e;
                 }
             } catch (SocketException e) {
-                if (attempt == 2) {
+                if (attempt == OPEN_ATTEMPTS) {
                     SocketException failure = new SocketException(stage + " · " +
                             (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
                     failure.initCause(e);
                     throw failure;
                 }
-                try { Thread.sleep(250); }
+                try { Thread.sleep(RETRY_MS); }
                 catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
                     throw new java.io.InterruptedIOException();
@@ -88,10 +94,6 @@ final class Discovery extends Thread implements java.io.Closeable {
             }
         }
     }
-
-    static final int PORT = 49383;
-    private static final String QUERY = "AIRRELAY/1 DISCOVER ";
-    private static final int LENGTH = QUERY.length() + 16;
 
     static boolean allowed(InetAddress local, int prefix, InetAddress peer) {
         if (!Wire.privateIp(local) || !Wire.privateIp(peer) || local.equals(peer)
@@ -110,7 +112,7 @@ final class Discovery extends Thread implements java.io.Closeable {
         if (!text.startsWith(QUERY)) return null;
         String nonce = text.substring(QUERY.length());
         if (!nonce.matches("[0-9a-f]{16}")) return null;
-        byte[] data = ("AIRRELAY/1 READY " + nonce).getBytes(StandardCharsets.US_ASCII);
+        byte[] data = (ANSWER + nonce).getBytes(StandardCharsets.US_ASCII);
         return new DatagramPacket(data, data.length, packet.getAddress(), packet.getPort());
     }
 }
