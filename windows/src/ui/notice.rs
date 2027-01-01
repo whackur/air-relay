@@ -19,6 +19,8 @@ pub enum Notice {
     Forgotten,
     ForgetFailed,
     SettingsFailed,
+    ReconnectFailed,
+    KeyTaken,
 }
 impl Notice {
     pub fn failure(error: &(dyn Error + 'static)) -> Self {
@@ -41,13 +43,19 @@ impl Notice {
             Self::Forgotten => t.forgotten.into(),
             Self::ForgetFailed => t.forget_failed.into(),
             Self::SettingsFailed => t.settings_failed.into(),
+            Self::ReconnectFailed => t.reconnect_failed.into(),
+            Self::KeyTaken => t.key_taken.into(),
         }
     }
     /// Shown on the tray icon, where only the outcome of a connection matters.
     pub fn ended(&self) -> bool {
         matches!(
             self,
-            Self::Disconnected | Self::Failed(_) | Self::Error(_) | Self::WorkerStopped
+            Self::Disconnected
+                | Self::Failed(_)
+                | Self::Error(_)
+                | Self::WorkerStopped
+                | Self::ReconnectFailed
         )
     }
 }

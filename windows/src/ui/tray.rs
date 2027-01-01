@@ -1,21 +1,25 @@
 use native_windows_gui as nwg;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use winapi::um::libloaderapi::GetModuleHandleW;
 use winapi::um::shellapi::{Shell_NotifyIconW, NIM_MODIFY, NOTIFYICONDATAW};
 use winapi::um::winuser::{
-    GetSystemMetrics, LoadImageW, SendMessageW, SetForegroundWindow, ShowWindow, ICON_BIG,
-    ICON_SMALL, IMAGE_ICON, LR_SHARED, MAKEINTRESOURCEW, SM_CXICON, SM_CXSMICON, SM_CYICON,
-    SM_CYSMICON, SW_SHOWDEFAULT, WM_SETICON,
+    GetForegroundWindow, GetSystemMetrics, LoadImageW, SendMessageW, SetForegroundWindow,
+    ShowWindow, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_SHARED, MAKEINTRESOURCEW, SM_CXICON,
+    SM_CXSMICON, SM_CYICON, SM_CYSMICON, SW_SHOWDEFAULT, WM_SETICON,
 };
 
-/// Loads the icon embedded by build.rs at the size Windows asks for.
-fn icon(width: i32, height: i32) -> nwg::Icon {
+/// Resource IDs assigned by build.rs.
+const NORMAL: u16 = 1;
+const MUTED: u16 = 2;
+
+/// Loads an embedded icon at the size Windows asks for.
+fn icon(id: u16, width: i32, height: i32) -> nwg::Icon {
     let mut icon = nwg::Icon::default();
     // Shared icons are owned by the system and live as long as the process.
     icon.handle = unsafe {
         LoadImageW(
             GetModuleHandleW(std::ptr::null()),
-            MAKEINTRESOURCEW(1),
+            MAKEINTRESOURCEW(id),
             IMAGE_ICON,
             GetSystemMetrics(width),
             GetSystemMetrics(height),
@@ -35,14 +39,15 @@ pub fn decorate(window: &nwg::Window) {
         (ICON_SMALL, SM_CXSMICON, SM_CYSMICON),
         (ICON_BIG, SM_CXICON, SM_CYICON),
     ] {
-        let icon = icon(width, height);
+        let icon = icon(NORMAL, width, height);
         unsafe { SendMessageW(hwnd, WM_SETICON, kind as usize, icon.handle as isize) };
     }
 }
 
 pub struct Tray {
     window: nwg::ControlHandle,
-    icon: nwg::Icon,
+    icons: [nwg::Icon; 2],
+    muted: Cell<bool>,
     tip: RefCell<String>,
     item: RefCell<Option<nwg::TrayNotification>>,
 }
@@ -50,7 +55,8 @@ impl Tray {
     pub fn new(window: nwg::ControlHandle) -> Self {
         let tray = Self {
             window,
-            icon: icon(SM_CXSMICON, SM_CYSMICON),
+            icons: [NORMAL, MUTED].map(|id| icon(id, SM_CXSMICON, SM_CYSMICON)),
+            muted: Cell::new(false),
             tip: RefCell::new("Air Relay".into()),
             item: RefCell::new(None),
         };
@@ -63,7 +69,7 @@ impl Tray {
         let mut item = nwg::TrayNotification::default();
         if nwg::TrayNotification::builder()
             .parent(self.window)
-            .icon(Some(&self.icon))
+            .icon(Some(self.icon()))
             .tip(Some(&self.tip.borrow()))
             .build(&mut item)
             .is_ok()
@@ -73,6 +79,22 @@ impl Tray {
     }
     pub fn remove(&self) {
         self.item.take();
+    }
+    fn icon(&self) -> &nwg::Icon {
+        &self.icons[usize::from(self.muted.get())]
+    }
+    pub fn set_muted(&self, muted: bool) {
+        self.muted.set(muted);
+        if let Some(item) = self.item.borrow().as_ref() {
+            item.set_icon(self.icon());
+        }
+    }
+    /// Shows a Windows notification, which stays quiet while the user asked not to be disturbed.
+    pub fn announce(&self, text: &str) {
+        let flags = nwg::TrayNotificationFlags::QUIET;
+        if let Some(item) = self.item.borrow().as_ref() {
+            item.show(text, Some("Air Relay"), Some(flags), None);
+        }
     }
     pub fn set_tip(&self, status: &str) {
         self.tip.replace(format!("Air Relay  ·  {status}"));
@@ -107,6 +129,10 @@ pub fn open(window: &nwg::Window) {
     }
 }
 
+pub fn in_front(window: &nwg::Window) -> bool {
+    window.handle.hwnd() == Some(unsafe { GetForegroundWindow() })
+}
+
 pub fn reopen(window: &nwg::Window) {
     window.restore();
     if let Some(hwnd) = window.handle.hwnd() {
@@ -119,7 +145,9 @@ mod tests {
     use super::*;
     #[test]
     fn embedded_icon_loads() {
-        assert!(!icon(SM_CXSMICON, SM_CYSMICON).handle.is_null());
-        assert!(!icon(SM_CXICON, SM_CYICON).handle.is_null());
+        for id in [NORMAL, MUTED] {
+            assert!(!icon(id, SM_CXSMICON, SM_CYSMICON).handle.is_null());
+        }
+        assert!(!icon(NORMAL, SM_CXICON, SM_CYICON).handle.is_null());
     }
 }

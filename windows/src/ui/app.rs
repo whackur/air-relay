@@ -2,8 +2,11 @@
 use super::{
     form::{self, Built, Form},
     guide::{guide, Found, Link},
+    hotkey::MuteKey,
+    log::Log,
     notice::Notice,
     options::Options,
+    reconnect::{Call, Next},
     session::{Peak, Search, Session},
     settings::Settings,
     text::{fill, Language, Text},
@@ -33,6 +36,7 @@ pub struct App {
     text: Cell<&'static Text>,
     link: Cell<Link>,
     notice: RefCell<Notice>,
+    log: Log,
     memory: Option<Memory>,
     settings: Option<Settings>,
     controls: Arc<Controls>,
@@ -45,6 +49,8 @@ pub struct App {
     found: Cell<Found>,
     phones: RefCell<Vec<Ipv4Addr>>,
     wave: RefCell<Wave>,
+    /// Outlives its sessions while an interrupted connection is being restored.
+    call: RefCell<Option<Call>>,
     session: RefCell<Option<Session>>,
     search: RefCell<Option<Search>>,
     next_search: Cell<Instant>,
@@ -65,6 +71,7 @@ impl App {
             text: Cell::new(text),
             link: Cell::new(Link::Idle),
             notice: RefCell::default(),
+            log: Log::new(memory.as_ref()),
             memory,
             settings,
             controls: Arc::default(),
@@ -75,6 +82,7 @@ impl App {
             found: Cell::new(Found::Searching),
             phones: RefCell::default(),
             wave: RefCell::default(),
+            call: RefCell::new(None),
             session: RefCell::new(None),
             search: RefCell::new(None),
             next_search: Cell::new(Instant::now()),
@@ -88,6 +96,9 @@ impl App {
     }
     pub fn start(&self, in_tray: bool) {
         self.form.timer.start();
+        if !self.mute_key().register(self.form.window.handle) {
+            self.notify(Notice::KeyTaken);
+        }
         if !in_tray || !self.tray.ensure() {
             tray::open(&self.form.window);
         }
@@ -134,6 +145,7 @@ impl App {
                 self.save_settings();
             }
             OnComboxBoxSelection if handle == o.language.handle => self.choose_language(),
+            OnComboxBoxSelection if handle == o.mute_key.handle => self.choose_mute_key(),
             OnButtonClick if handle == f.noise.handle => self.toggle_noise(),
             OnButtonClick if handle == f.mute.handle => self.toggle_mute(),
             OnButtonClick if handle == f.reset.handle => {
@@ -145,16 +157,17 @@ impl App {
             OnComboBoxDropdown if handle == f.phones.handle => self.list_open.set(true),
             OnComboBoxClosed if handle == f.phones.handle => self.list_open.set(false),
             OnComboxBoxSelection if handle == f.phones.handle => self.show(Link::Idle),
-            _ if self.session.borrow().is_none() => self.on_idle_event(event, handle),
+            _ if self.link.get() == Link::Idle => self.on_idle_event(event, handle),
             _ => {}
         }
     }
     fn on_tray(&self, event: nwg::Event) {
         match event {
-            OnMousePress(nwg::MousePressEvent::MousePressLeftUp) => {
+            OnMousePress(nwg::MousePressEvent::MousePressLeftUp) | OnTrayNotificationUserClose => {
                 self.reopen();
             }
             OnContextMenu => self.menu.borrow().popup(),
+            OnTrayNotificationShow => self.log.write("notification shown"),
             _ => {}
         }
     }
@@ -216,7 +229,11 @@ impl App {
             manual,
             self.found.get(),
             self.phones.borrow().len(),
-            self.target(),
+            self.call
+                .borrow()
+                .as_ref()
+                .map(|call| call.addr)
+                .or_else(|| self.target()),
             needs_code,
         );
         for (label, text) in [(&f.headline, title.as_str()), (&f.detail, text)] {
@@ -251,11 +268,16 @@ impl App {
 
     fn toggle(&self) {
         let f = &self.form;
+        let interrupted = self.call.take().is_some();
         if let Some(active) = self.session.borrow().as_ref() {
             active.stop();
             f.connect.set_enabled(false);
             self.notify(Notice::Disconnecting);
             return;
+        }
+        if interrupted {
+            self.notify(Notice::Disconnected);
+            return self.search_again();
         }
         let Some(addr) = self.target().filter(|_| self.ready()) else {
             return;
@@ -268,8 +290,9 @@ impl App {
         };
         f.code.set_text("");
         self.notify(Notice::None);
-        let session = Session::start(addr.to_string(), code, self.controls.clone());
-        self.session.replace(Some(session));
+        self.call
+            .replace(Some(Call::new(addr, code.clone(), Instant::now())));
+        self.dial(addr, code);
         self.show(Link::Connecting);
     }
     fn toggle_manual(&self) {
@@ -294,7 +317,7 @@ impl App {
             self.form.code.set_focus();
         }
     }
-    fn toggle_mute(&self) {
+    pub fn toggle_mute(&self) {
         let muted = !self.muted.get();
         self.muted.set(muted);
         self.controls.mute(muted);
@@ -337,18 +360,25 @@ impl App {
     }
     fn show_tip(&self) {
         let (t, notice) = (self.text.get(), self.notice.borrow());
-        self.tray.set_tip(&match self.link.get() {
+        let mut tip = match self.link.get() {
             Link::Idle if notice.ended() => notice.text(t),
             Link::Idle => t.idle.into(),
             Link::Connecting => t.connecting.into(),
             Link::Connected => notice.text(t),
-        });
+            Link::Reconnecting => t.reconnecting.into(),
+        };
+        if self.muted.get() {
+            tip = format!("{}  ·  {tip}", t.muted);
+        }
+        self.tray.set_tip(&tip);
     }
     fn show_mute(&self) {
         let t = self.text.get();
         self.form
             .mute
             .set_text(if self.muted.get() { t.unmute } else { t.mute });
+        self.tray.set_muted(self.muted.get());
+        self.show_tip();
     }
     fn show_peak(&self, peak: &Peak) {
         let t = self.text.get();
@@ -376,13 +406,34 @@ impl App {
             self.notify(Notice::SettingsFailed);
         }
     }
+    fn mute_key(&self) -> MuteKey {
+        let stored = self.settings.as_ref().map(Settings::mute_key);
+        stored.unwrap_or_default()
+    }
+    fn choose_mute_key(&self) {
+        let (Some(settings), Some(key)) = (&self.settings, self.options.selected_mute_key()) else {
+            return;
+        };
+        let window = self.form.window.handle;
+        let failure = if !key.register(window) {
+            Notice::KeyTaken
+        } else if settings.set_mute_key(key).is_err() {
+            Notice::SettingsFailed
+        } else {
+            return;
+        };
+        self.mute_key().register(window);
+        self.options.show_mute_key(self.mute_key());
+        self.notify(failure);
+    }
     /// Shows the stored language everywhere, whatever is going on.
     fn translate(&self) -> Built<()> {
         let language = self.settings.as_ref().map(Settings::language);
         let t = language.unwrap_or_default().text();
         self.text.set(t);
         self.form.translate(t)?;
-        self.options.translate(t, language.unwrap_or_default())?;
+        self.options
+            .translate(t, language.unwrap_or_default(), self.mute_key())?;
         self.menu.replace(TrayMenu::build(&self.form.window, t)?);
         self.form.show_volume(t, self.form.slider.pos());
         self.form.peak.set_text(&fill(t.peak, PEAK_IDLE));
@@ -442,6 +493,7 @@ impl App {
         self.form.window.set_visible(false);
     }
     fn quit(&self) {
+        self.call.take();
         self.session.take();
         self.search.take();
         self.tray.remove();
@@ -449,8 +501,15 @@ impl App {
     }
 
     fn tick(&self) {
+        let news =
+            (self.call.borrow_mut().as_mut()).is_some_and(|call| call.loss_is_news(Instant::now()));
+        if news {
+            self.announce(self.text.get().connection_lost_retrying);
+        }
         if self.session.borrow().is_some() {
             self.poll_session();
+        } else if self.call.borrow().is_some() {
+            self.poll_call();
         } else if !self.list_open.get() && !self.manual.get() {
             self.poll_search();
         }
@@ -475,20 +534,85 @@ impl App {
             self.asking.set(false);
             self.notify(live);
             self.show(Link::Connected);
+            self.log.write("connected");
+            let restored = self.call.borrow_mut().as_mut().is_some_and(Call::live);
+            if restored {
+                self.announce(self.text.get().reconnected);
+            }
         }
     }
     fn finish(&self, ended: Notice) {
         let f = &self.form;
+        self.log
+            .write(&format!("ended after {}: {ended:?}", f.clock.text()));
         self.session.take();
-        if matches!(ended, Notice::Failed(problem) if problem.code_rejected()) {
-            self.asking.set(true);
-        }
-        self.notify(ended);
         f.clock.set_text(form::CLOCK_IDLE);
         f.peak.set_text(&fill(self.text.get().peak, PEAK_IDLE));
         self.wave.take();
         f.canvas.invalidate();
-        self.search_again();
+        let registered = self.registered();
+        let next = match self.call.borrow_mut().as_mut() {
+            Some(call) => call.ended(ended, Instant::now(), registered),
+            None => Next::End(ended),
+        };
+        match next {
+            Next::Retry => {
+                self.notify(Notice::None);
+                self.show(Link::Reconnecting);
+            }
+            Next::End(notice) => {
+                if matches!(notice, Notice::Failed(problem) if problem.code_rejected()) {
+                    self.asking.set(true);
+                }
+                // The user's own disconnect has already taken the call.
+                if self.call.take().is_some_and(|call| call.was_live()) {
+                    self.announce(&notice.text(self.text.get()));
+                }
+                self.notify(notice);
+                self.search_again();
+            }
+        }
+    }
+    /// Tells a user who is looking at something else.
+    fn announce(&self, text: &str) {
+        if tray::in_front(&self.form.window) {
+            self.log.write("notification skipped, window in front");
+        } else {
+            self.log.write("notification sent");
+            self.tray.announce(text);
+        }
+    }
+    /// Searches before each attempt because the phone may return with another address.
+    fn poll_call(&self) {
+        let found = {
+            let mut search = self.search.borrow_mut();
+            if !self
+                .call
+                .borrow()
+                .as_ref()
+                .is_some_and(|c| c.due(Instant::now()))
+            {
+                return;
+            }
+            let Some(result) = search.get_or_insert_with(Search::start).result() else {
+                return;
+            };
+            search.take();
+            result
+        };
+        let next = self.call.borrow_mut().as_mut().map(|call| {
+            if let Ok(found) = found {
+                call.follow(&found);
+            }
+            (call.addr, call.code.clone())
+        });
+        if let Some((addr, code)) = next {
+            self.dial(addr, code);
+        }
+    }
+    fn dial(&self, addr: Ipv4Addr, code: String) {
+        let session = Session::start(addr.to_string(), code, self.controls.clone());
+        self.session.replace(Some(session));
     }
     fn poll_search(&self) {
         let result = match self.search.borrow().as_ref() {
@@ -599,6 +723,20 @@ mod tests {
         }
         assert_eq!(f.connect.text(), "마이크 연결");
         assert!(f.connect.enabled());
+
+        // An interrupted connection keeps the inputs locked and can be given up.
+        let mut call = Call::new(Ipv4Addr::LOCALHOST, String::new(), Instant::now());
+        call.live();
+        app.call.replace(Some(call));
+        app.finish(Notice::Failed(air_relay::Problem::ConnectionLost));
+        assert!(app.link.get() == Link::Reconnecting);
+        assert!(f.connect.enabled() && !f.edit.enabled());
+        send(OnButtonClick, f.connect.handle);
+        assert!(app.link.get() == Link::Idle && app.call.borrow().is_none());
+        app.toggle_mute();
+        assert_eq!(f.mute.text(), "음소거 해제");
+        app.toggle_mute();
+        app.notify(Notice::Failed(air_relay::Problem::BadAddress));
 
         // A language change reaches fixed texts and the message already on screen.
         o.language.set_selection(Some(2));

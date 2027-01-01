@@ -9,8 +9,11 @@ final class WifiLink {
 
     private WifiLink(Network network, LinkAddress link) { this.network = network; this.link = link; }
 
+    /** LinkAddress.equals also compares flags and lease times, which change while the connection works. */
     boolean matches(WifiLink other) {
-        return other != null && network.equals(other.network) && link.equals(other.link);
+        return other != null && network.equals(other.network)
+                && link.getAddress().equals(other.link.getAddress())
+                && link.getPrefixLength() == other.link.getPrefixLength();
     }
 
     @SuppressWarnings("deprecation")
