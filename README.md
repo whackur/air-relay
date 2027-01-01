@@ -31,6 +31,12 @@ Windows에서 OpenSSL을 PATH에 두고 PowerShell에서 `./setup.ps1`을 실행
 - Windows: `cd windows`, `cargo test --locked`, `cargo build --release --locked`. 실행 파일은 `target/release/air-relay.exe`입니다.
 - Android: `android/`를 Android Studio에서 엽니다. APK에는 이 PC의 공개 인증서가 포함됩니다.
 
+## 릴리즈
+
+두 앱의 버전을 맞춘 커밋에 `v0.1.2` 형식의 태그를 푸시하면 GitHub Actions가 테스트와 빌드를 거쳐 릴리즈를 게시합니다. 릴리즈에는 Windows 실행 파일과 오픈 소스 라이선스 고지만 들어갑니다. Android 앱에는 연결할 PC의 공개 인증서가 포함되므로 릴리즈의 실행 파일을 쓰더라도 `setup.ps1`로 인증서를 만들고 APK를 직접 빌드해야 합니다.
+
+## 아이콘
+
 아이콘 원본은 `icon/`의 SVG입니다. 바꾼 뒤 `uv run --no-project --with resvg-py --with pillow python icon/build.py`로 `windows/`의 `.ico` 파일을 다시 만들고, Android는 `res/drawable/ic_launcher_*.xml`을 같은 모양으로 고칩니다.
 
 ## 음량과 파형

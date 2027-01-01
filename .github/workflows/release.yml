@@ -1,0 +1,53 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    env:
+      # The GNU toolchain matches the locally tested build.
+      RUSTUP_TOOLCHAIN: 1.101.0-x86_64-pc-windows-gnu
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check that the tag matches both app versions
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          grep -qxF "version = \"$version\"" windows/Cargo.toml
+          grep -qF "versionName = '$version'" android/app/build.gradle
+      - name: Install Rust
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - name: Test
+        working-directory: windows
+        run: cargo test --locked
+      - name: Build
+        working-directory: windows
+        run: cargo build --release --locked
+      - name: Package
+        run: |
+          mkdir -p dist/AirRelay
+          cp windows/target/release/air-relay.exe dist/AirRelay/AirRelay.exe
+          python windows/notices.py dist/AirRelay/THIRD-PARTY-NOTICES.txt
+          cd dist
+          7z a "AirRelay-$GITHUB_REF_NAME-windows-x64.zip" AirRelay
+          sha256sum "AirRelay-$GITHUB_REF_NAME-windows-x64.zip" > SHA256SUMS.txt
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.zip dist/SHA256SUMS.txt --verify-tag --generate-notes \
+            --title "Air Relay $GITHUB_REF_NAME" \
+            --notes "Windows 앱만 포함합니다. Android 앱에는 각 PC의 공개 인증서가 들어가므로 README의 빌드 절차에 따라 직접 빌드해야 합니다."
