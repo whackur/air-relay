@@ -1,8 +1,9 @@
 //! Moves a phone's PCM stream into the virtual audio cable.
 use crate::{
     audio::{self, Render, FRAME_BYTES, SAMPLE_RATE},
-    connection::{open, parse_address, valid_code, CodeRejected},
-    Memory, ResultBox,
+    connection::{open, parse_address, valid_code},
+    noise::NoiseFilter,
+    Memory, Problem, ResultBox,
 };
 use cpal::{
     traits::{DeviceTrait, HostTrait, StreamTrait},
@@ -26,21 +27,22 @@ fn fatal(kind: ErrorKind) -> bool {
     )
 }
 
-/// Plays one phone session until `stop` is set or the connection ends.
+/// Plays one phone session until `stop` is set or the connection ends. `connected` learns whether
+/// the address was remembered.
 pub fn receive(
     ip: &str,
     code: &str,
     stop: Arc<AtomicBool>,
-    status: impl Fn(&str),
+    connected: impl Fn(bool),
     mut render: Render,
 ) -> ResultBox<()> {
-    let ip = parse_address(ip).ok_or("같은 Wi-Fi에 있는 휴대폰의 IPv4 주소를 확인하세요.")?;
+    let ip = parse_address(ip).ok_or(Problem::BadAddress)?;
     if !code.is_empty() && !valid_code(code) {
-        return Err("연결 코드는 숫자 6자리입니다.".into());
+        return Err(Problem::BadCode.into());
     }
     let store = Memory::current()?;
     if code.is_empty() && !store.paired() {
-        return Err(CodeRejected::first_connection().into());
+        return Err(Problem::FirstCode.into());
     }
     let mut tls = open(ip, code, &store, &stop)?;
     if stop.load(Ordering::Relaxed) {
@@ -52,13 +54,14 @@ pub fn receive(
             d.description()
                 .is_ok_and(|v| v.name().starts_with(CABLE_INPUT))
         })
-        .ok_or("VB-CABLE의 CABLE Input 장치가 없습니다.")?;
+        .ok_or(Problem::NoCable)?;
     let config = cpal::StreamConfig {
         channels: 2,
         sample_rate: SAMPLE_RATE,
         buffer_size: cpal::BufferSize::Default,
     };
     let buffer = Arc::new(Mutex::new(audio::queue()));
+    let controls = render.controls();
     let q = buffer.clone();
     let failed = Arc::new(AtomicBool::new(false));
     let flag = failed.clone();
@@ -77,23 +80,25 @@ pub fn receive(
         None,
     )?;
     stream.play()?;
+    let mut filter = NoiseFilter::default();
+    let mut enqueue = |frame: &[u8; FRAME_BYTES]| {
+        let mut samples = audio::decode(frame);
+        filter.apply(&mut samples, controls.denoising());
+        audio::push(&mut buffer.lock().unwrap(), &samples);
+    };
     let mut frame = [0; FRAME_BYTES];
     tls.read_exact(&mut frame)?;
     if stop.load(Ordering::Relaxed) {
         return Ok(());
     }
-    audio::push(&mut buffer.lock().unwrap(), &frame);
-    status(if store.save(ip).is_err() {
-        "연결됨  ·  최근 주소 저장 실패"
-    } else {
-        "연결됨  ·  48 kHz  /  PCM 16비트  ·  Air Relay"
-    });
+    enqueue(&frame);
+    connected(store.save(ip).is_ok());
     while !stop.load(Ordering::Relaxed) {
         if failed.load(Ordering::Relaxed) {
-            return Err("오디오 장치 연결이 끊겼습니다.".into());
+            return Err(Problem::DeviceLost.into());
         }
         tls.read_exact(&mut frame)?;
-        audio::push(&mut buffer.lock().unwrap(), &frame);
+        enqueue(&frame);
     }
     Ok(())
 }

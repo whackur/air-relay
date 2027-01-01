@@ -1,4 +1,5 @@
 //! Finds phones on the LAN over UDP. Answers are candidates, not authenticated devices.
+use crate::Problem;
 use ring::rand::{generate, SystemRandom};
 use std::{
     collections::BTreeSet,
@@ -73,19 +74,19 @@ fn on_link(local: Ipv4Addr, prefix: u8, phone: Ipv4Addr) -> bool {
     let network = dst.to_bits() & !(u32::MAX >> prefix);
     phone.is_private() && phone != local && phone.to_bits() > network && phone < dst
 }
-pub fn discover(cancel: &AtomicBool) -> Result<Results, &'static str> {
+pub fn discover(cancel: &AtomicBool) -> Result<Results, Problem> {
     let last = crate::Memory::current().ok().and_then(|s| s.last());
     search(cancel, PORT, last)
 }
-fn search(cancel: &AtomicBool, port: u16, last: Option<Ipv4Addr>) -> Result<Results, &'static str> {
+fn search(cancel: &AtomicBool, port: u16, last: Option<Ipv4Addr>) -> Result<Results, Problem> {
     let mut fallback = None;
     let cancelled = || cancel.load(Ordering::Relaxed);
     if cancelled() {
         return Ok(Results::new(vec![], None));
     }
-    let probe = Probe::new().map_err(|_| "탐색 번호 생성 실패")?;
+    let probe = Probe::new().map_err(|_| Problem::SearchFailed)?;
     let mut sockets = Vec::new();
-    for interface in if_addrs::get_if_addrs().map_err(|_| "네트워크 확인 실패")? {
+    for interface in if_addrs::get_if_addrs().map_err(|_| Problem::Network)? {
         let if_addrs::IfAddr::V4(v4) = interface.addr else {
             continue;
         };
@@ -111,7 +112,7 @@ fn search(cancel: &AtomicBool, port: u16, last: Option<Ipv4Addr>) -> Result<Resu
         }
     }
     if sockets.is_empty() && fallback.is_none() {
-        return Err("사설 LAN 탐색 불가");
+        return Err(Problem::NoLan);
     }
     let until = Instant::now() + LISTEN;
     let mut found = BTreeSet::new();

@@ -25,14 +25,13 @@ pub(crate) fn queue() -> VecDeque<f32> {
     VecDeque::with_capacity(QUEUE_LIMIT + 2 * FRAME_SAMPLES)
 }
 
-pub(crate) fn push(q: &mut VecDeque<f32>, bytes: &[u8]) {
-    q.extend(
-        bytes
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|v| f32::from(i16::from_le_bytes(*v)) / 32768.0),
-    );
+pub(crate) fn decode(frame: &[u8; FRAME_BYTES]) -> [f32; FRAME_SAMPLES] {
+    let samples = frame.as_chunks::<2>().0;
+    std::array::from_fn(|i| f32::from(i16::from_le_bytes(samples[i])) / 32768.0)
+}
+
+pub(crate) fn push(q: &mut VecDeque<f32>, samples: &[f32]) {
+    q.extend(samples);
     if q.len() > QUEUE_LIMIT {
         q.drain(..q.len() - QUEUE_KEEP);
     }
@@ -41,12 +40,14 @@ pub(crate) fn push(q: &mut VecDeque<f32>, bytes: &[u8]) {
 pub struct Controls {
     percent: AtomicUsize,
     muted: AtomicBool,
+    denoise: AtomicBool,
 }
 impl Default for Controls {
     fn default() -> Self {
         Self {
             percent: 100.into(),
             muted: false.into(),
+            denoise: false.into(),
         }
     }
 }
@@ -54,6 +55,12 @@ impl Controls {
     pub fn volume(&self, percent: usize) {
         self.percent
             .store(percent.min(MAX_VOLUME_PERCENT), Ordering::Relaxed);
+    }
+    pub fn denoise(&self, on: bool) {
+        self.denoise.store(on, Ordering::Relaxed);
+    }
+    pub(crate) fn denoising(&self) -> bool {
+        self.denoise.load(Ordering::Relaxed)
     }
     pub fn mute(&self, mute: bool) {
         self.muted.store(mute, Ordering::Relaxed);
@@ -91,6 +98,9 @@ pub fn monitor(controls: Arc<Controls>) -> (Render, rtrb::Consumer<Level>) {
     )
 }
 impl Render {
+    pub(crate) fn controls(&self) -> Arc<Controls> {
+        self.controls.clone()
+    }
     pub(crate) fn fill(&mut self, data: &mut [f32], mut samples: Option<&mut VecDeque<f32>>) {
         let gain = if self.controls.muted.load(Ordering::Relaxed) {
             0.
@@ -134,12 +144,15 @@ mod tests {
     fn bounded_audio() {
         let mut q = VecDeque::new();
         for _ in 0..20 {
-            push(&mut q, &[0; FRAME_BYTES]);
+            push(&mut q, &[0.; FRAME_SAMPLES]);
         }
         assert!(q.len() <= QUEUE_LIMIT);
-        push(&mut q, &[0, 64, 0, 192]);
-        assert_eq!(q.pop_back(), Some(-0.5));
-        assert_eq!(q.pop_back(), Some(0.5));
+    }
+    #[test]
+    fn decodes_little_endian_pcm() {
+        let mut frame = [0; FRAME_BYTES];
+        frame[..4].copy_from_slice(&[0, 64, 0, 192]);
+        assert_eq!(decode(&frame)[..3], [0.5, -0.5, 0.]);
     }
     #[test]
     fn output_tracks_gain_clip_and_mute() {
@@ -147,7 +160,7 @@ mod tests {
         let (mut render, mut meter) = monitor(controls.clone());
         let mut q = VecDeque::new();
         for _ in 0..1200 {
-            push(&mut q, &[0, 64, 0, 160]);
+            push(&mut q, &[0.5, -0.75]);
         }
         let mut data = [0.; 480];
         render.fill(&mut data, Some(&mut q));

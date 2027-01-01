@@ -6,11 +6,13 @@ edition = "2021"
 [dependencies]
 cpal = "0.18"
 rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"] }
-native-windows-gui = {version = "1.0.13", default-features=false, features=["animation-timer","combobox","trackbar","extern-canvas","tray-notification","menu","cursor"]}
-winapi = {version="0.3", features=["wingdi","winuser","shellapi","libloaderapi"]}
+native-windows-gui = {version = "1.0.13", default-features=false, features=["animation-timer","combobox","trackbar","extern-canvas","tray-notification","menu","cursor","tooltip"]}
+winapi = {version="0.3", features=["wingdi","winuser","shellapi","libloaderapi","synchapi","errhandlingapi","winerror","winnls","winnt"]}
 if-addrs = "0.16"
 rtrb = "0.4"
 ring = "0.17"
+winreg = "0.56"
+nnnoiseless = { version = "0.5.2", default-features = false }
 
 [build-dependencies]
 winresource = "0.1"

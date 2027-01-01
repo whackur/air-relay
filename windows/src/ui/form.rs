@@ -1,18 +1,31 @@
 //! Controls and their fixed positions. Behavior lives in `app`.
-use super::wave;
+use super::{
+    text::{fill, Text},
+    wave,
+};
 use native_windows_gui as nwg;
 use std::time::Duration;
+use winapi::shared::{
+    minwindef::{BOOL, LPARAM},
+    windef::HWND,
+};
+use winapi::um::winuser::{EnumChildWindows, SendMessageW, WM_SETFONT};
 
-pub const FONT: &str = "Malgun Gothic";
+/// Settings gear in the icon font that ships with Windows 10 and 11.
+const GEAR: &str = "\u{E713}";
+const ICON_FONT: &str = "Segoe MDL2 Assets";
+const HEADLINE_SIZE: u32 = 28;
+const GEAR_SIZE: u32 = 20;
 pub const CLOCK_IDLE: &str = "00:00:00";
-pub const PEAK_IDLE: &str = "피크  — dBFS";
 pub const VOLUME_DEFAULT: usize = 100;
 const TICK: Duration = Duration::from_millis(40);
 
-type Built<T> = Result<T, nwg::NwgError>;
+pub type Built<T> = Result<T, nwg::NwgError>;
 
 pub struct Form {
     pub headline: nwg::Label,
+    pub settings: nwg::Button,
+    settings_tip: nwg::Tooltip,
     pub detail: nwg::Label,
     pub refresh: nwg::Button,
     pub phones: nwg::ComboBox<String>,
@@ -32,94 +45,137 @@ pub struct Form {
     pub slider: nwg::TrackBar,
     pub reset: nwg::Button,
     pub mute: nwg::Button,
+    pub noise: nwg::CheckBox,
+    noise_hint: nwg::Label,
     pub timer: nwg::AnimationTimer,
-    pub menu: nwg::Menu,
-    pub open: nwg::MenuItem,
-    pub quit: nwg::MenuItem,
-    /// Dropping a label destroys it, so the fixed ones are kept here.
-    _captions: [nwg::Label; 4],
+    phone_caption: nwg::Label,
+    code_caption: nwg::Label,
+    wave_caption: nwg::Label,
+    volume_hint: nwg::Label,
     // Last: controls must be destroyed before their window.
     pub window: nwg::Window,
 }
 
 impl Form {
-    /// `live` shows the window and starts its timer.
-    pub fn build(live: bool) -> Built<Self> {
-        let window = window(live)?;
+    pub fn build() -> Built<Self> {
+        let window = window()?;
         let win = &window;
-        let mut large = nwg::Font::default();
-        nwg::Font::builder()
-            .family(FONT)
-            .size(28)
-            .weight(700)
-            .build(&mut large)?;
-        let headline = label(win, (24, 16), (480, 34), "")?;
-        headline.set_font(Some(&large));
-        let menu = menu(win)?;
+        let settings = button(win, (588, 14), (36, 36), GEAR)?;
+        let mut settings_tip = nwg::Tooltip::default();
+        nwg::Tooltip::builder()
+            .register(&settings, "")
+            .build(&mut settings_tip)?;
         Ok(Self {
-            headline,
-            refresh: button(win, (516, 14), (108, 36), "다시 찾기")?,
+            headline: label(win, (24, 16), (440, 34), "")?,
+            settings,
+            settings_tip,
+            refresh: button(win, (472, 14), (108, 36), "")?,
             detail: label(win, (24, 54), (600, 26), "")?,
 
             phones: phones(win)?,
             address: address(win)?,
             edit: button(win, (402, 94), (222, 36), "")?,
 
-            no_code: label(win, (130, 149), (262, 26), "필요 없음  ·  등록된 휴대폰")?,
+            no_code: label(win, (130, 149), (262, 26), "")?,
             code: code(win)?,
-            code_hint: label(win, (250, 149), (146, 26), "휴대폰의 6자리")?,
+            code_hint: label(win, (250, 149), (146, 26), "")?,
             register: button(win, (402, 142), (108, 36), "")?,
-            forget: button(win, (516, 142), (108, 36), "등록 해제")?,
+            forget: button(win, (516, 142), (108, 36), "")?,
 
-            connect: button(win, (24, 192), (600, 44), "마이크 연결")?,
+            connect: button(win, (24, 192), (600, 44), "")?,
             status: label(win, (24, 248), (486, 48), "")?,
             clock: label(win, (524, 248), (100, 24), CLOCK_IDLE)?,
-            peak: label(win, (345, 300), (279, 24), PEAK_IDLE)?,
+            peak: label(win, (345, 300), (279, 24), "")?,
             canvas: canvas(win)?,
 
-            volume: label(win, (24, 466), (160, 26), &volume_text(VOLUME_DEFAULT))?,
+            volume: label(win, (24, 466), (160, 26), "")?,
             slider: slider(win)?,
-            reset: button(win, (368, 496), (119, 36), "100% 복원")?,
-            mute: button(win, (499, 496), (125, 36), "음소거")?,
+            reset: button(win, (368, 496), (119, 36), "")?,
+            mute: button(win, (499, 496), (125, 36), "")?,
 
-            timer: timer(win, live)?,
-            open: menu_item(&menu, "열기")?,
-            quit: menu_item(&menu, "종료")?,
-            menu,
-            _captions: [
-                label(win, (24, 101), (100, 26), "휴대폰 주소")?,
-                label(win, (24, 149), (100, 26), "연결 코드")?,
-                label(win, (24, 300), (300, 24), "출력 파형  ·  최근 3초")?,
-                label(
-                    win,
-                    (190, 466),
-                    (434, 26),
-                    "빨간 파형이 보이면 음량을 낮추세요.",
-                )?,
-            ],
+            noise: check_box(win, (24, 546), (160, 28))?,
+            noise_hint: label(win, (190, 550), (434, 26), "")?,
+
+            timer: timer(win)?,
+            phone_caption: label(win, (24, 101), (100, 26), "")?,
+            code_caption: label(win, (24, 149), (100, 26), "")?,
+            wave_caption: label(win, (24, 300), (300, 24), "")?,
+            volume_hint: label(win, (190, 466), (434, 26), "")?,
             window,
         })
     }
-}
 
-pub fn volume_text(percent: usize) -> String {
-    format!("출력 음량  {percent}%")
-}
-
-fn window(visible: bool) -> Built<nwg::Window> {
-    let mut flags = nwg::WindowFlags::WINDOW | nwg::WindowFlags::MINIMIZE_BOX;
-    if visible {
-        flags |= nwg::WindowFlags::VISIBLE;
+    /// Applies the language to everything that does not depend on the connection state.
+    pub fn translate(&self, t: &Text) -> Built<()> {
+        set_font(&self.window, t.font, 0, 400)?;
+        self.headline
+            .set_font(Some(&font(t.font, HEADLINE_SIZE, 700)?));
+        self.settings
+            .set_font(Some(&font(ICON_FONT, GEAR_SIZE, 400)?));
+        self.window.set_text(t.title);
+        self.settings_tip
+            .set_text(&self.settings.handle, t.settings);
+        self.address.set_placeholder_text(Some(t.address_example));
+        for (label, text) in [
+            (&self.phone_caption, t.address),
+            (&self.code_caption, t.code),
+            (&self.code_hint, t.code_hint),
+            (&self.no_code, t.code_unneeded),
+            (&self.wave_caption, t.wave),
+            (&self.volume_hint, t.volume_hint),
+            (&self.noise_hint, t.noise_hint),
+        ] {
+            label.set_text(text);
+        }
+        for (button, text) in [
+            (&self.refresh, t.refresh),
+            (&self.forget, t.unregister),
+            (&self.reset, t.volume_reset),
+        ] {
+            button.set_text(text);
+        }
+        self.noise.set_text(t.noise);
+        Ok(())
     }
+    pub fn show_volume(&self, t: &Text, percent: usize) {
+        self.volume.set_text(&fill(t.volume, percent));
+    }
+}
+
+fn font(family: &str, size: u32, weight: u32) -> Built<nwg::Font> {
+    let mut v = nwg::Font::default();
+    let builder = nwg::Font::builder().family(family).weight(weight);
+    if size == 0 {
+        builder
+    } else {
+        builder.size(size)
+    }
+    .build(&mut v)?;
+    Ok(v)
+}
+/// Gives every control of `window` the same font.
+pub fn set_font(window: &nwg::Window, family: &str, size: u32, weight: u32) -> Built<()> {
+    unsafe extern "system" fn apply(child: HWND, font: LPARAM) -> BOOL {
+        SendMessageW(child, WM_SETFONT, font as usize, 1);
+        1
+    }
+    let font = font(family, size, weight)?;
+    if let Some(hwnd) = window.handle.hwnd() {
+        unsafe { EnumChildWindows(hwnd, Some(apply), font.handle as LPARAM) };
+    }
+    Ok(())
+}
+
+/// Built hidden so that the caller decides between the window and the tray.
+fn window() -> Built<nwg::Window> {
     let mut v = nwg::Window::default();
     nwg::Window::builder()
-        .title("Air Relay  ·  Wi-Fi 마이크")
-        .size((648, 552))
-        .flags(flags)
+        .size((648, 592))
+        .flags(nwg::WindowFlags::WINDOW | nwg::WindowFlags::MINIMIZE_BOX)
         .build(&mut v)?;
     Ok(v)
 }
-fn label(win: &nwg::Window, at: (i32, i32), size: (i32, i32), text: &str) -> Built<nwg::Label> {
+pub fn label(win: &nwg::Window, at: (i32, i32), size: (i32, i32), text: &str) -> Built<nwg::Label> {
     let mut v = nwg::Label::default();
     nwg::Label::builder()
         .parent(win)
@@ -129,13 +185,28 @@ fn label(win: &nwg::Window, at: (i32, i32), size: (i32, i32), text: &str) -> Bui
         .build(&mut v)?;
     Ok(v)
 }
-fn button(win: &nwg::Window, at: (i32, i32), size: (i32, i32), text: &str) -> Built<nwg::Button> {
+pub fn button(
+    win: &nwg::Window,
+    at: (i32, i32),
+    size: (i32, i32),
+    text: &str,
+) -> Built<nwg::Button> {
     let mut v = nwg::Button::default();
     nwg::Button::builder()
         .parent(win)
         .position(at)
         .size(size)
         .text(text)
+        .build(&mut v)?;
+    Ok(v)
+}
+pub fn check_box(win: &nwg::Window, at: (i32, i32), size: (i32, i32)) -> Built<nwg::CheckBox> {
+    let mut v = nwg::CheckBox::default();
+    nwg::CheckBox::builder()
+        .parent(win)
+        .position(at)
+        .size(size)
+        .text("")
         .build(&mut v)?;
     Ok(v)
 }
@@ -154,7 +225,6 @@ fn address(win: &nwg::Window) -> Built<nwg::TextInput> {
         .parent(win)
         .position((130, 97))
         .size((258, 30))
-        .placeholder_text(Some("예: 192.168.0.12"))
         .build(&mut v)?;
     Ok(v)
 }
@@ -194,25 +264,12 @@ fn slider(win: &nwg::Window) -> Built<nwg::TrackBar> {
         .build(&mut v)?;
     Ok(v)
 }
-fn timer(win: &nwg::Window, active: bool) -> Built<nwg::AnimationTimer> {
+fn timer(win: &nwg::Window) -> Built<nwg::AnimationTimer> {
     let mut v = nwg::AnimationTimer::default();
     nwg::AnimationTimer::builder()
         .parent(win)
         .interval(TICK)
-        .active(active)
-        .build(&mut v)?;
-    Ok(v)
-}
-fn menu(win: &nwg::Window) -> Built<nwg::Menu> {
-    let mut v = nwg::Menu::default();
-    nwg::Menu::builder().popup(true).parent(win).build(&mut v)?;
-    Ok(v)
-}
-fn menu_item(menu: &nwg::Menu, text: &str) -> Built<nwg::MenuItem> {
-    let mut v = nwg::MenuItem::default();
-    nwg::MenuItem::builder()
-        .text(text)
-        .parent(menu)
+        .active(false)
         .build(&mut v)?;
     Ok(v)
 }
