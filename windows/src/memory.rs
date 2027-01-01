@@ -19,7 +19,7 @@ impl Memory {
         }
         Ok(())
     }
-    pub(crate) fn path(&self, file: &str) -> PathBuf {
+    pub fn path(&self, file: &str) -> PathBuf {
         self.0.join(file)
     }
     pub(crate) fn recognizes(&self, id: &[u8]) -> bool {

@@ -16,6 +16,7 @@ pub enum Problem {
     NoCable,
     DeviceLost,
     ConnectionLost,
+    PhoneSilent,
     PhoneStopped,
     NoHome,
     SearchFailed,

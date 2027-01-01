@@ -3,6 +3,7 @@ mod form;
 mod guide;
 mod hotkey;
 mod instance;
+mod log;
 mod notice;
 mod options;
 mod reconnect;

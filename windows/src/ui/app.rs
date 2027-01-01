@@ -3,6 +3,7 @@ use super::{
     form::{self, Built, Form},
     guide::{guide, Found, Link},
     hotkey::MuteKey,
+    log::Log,
     notice::Notice,
     options::Options,
     reconnect::{Call, Next},
@@ -35,6 +36,7 @@ pub struct App {
     text: Cell<&'static Text>,
     link: Cell<Link>,
     notice: RefCell<Notice>,
+    log: Log,
     memory: Option<Memory>,
     settings: Option<Settings>,
     controls: Arc<Controls>,
@@ -69,6 +71,7 @@ impl App {
             text: Cell::new(text),
             link: Cell::new(Link::Idle),
             notice: RefCell::default(),
+            log: Log::new(memory.as_ref()),
             memory,
             settings,
             controls: Arc::default(),
@@ -164,6 +167,7 @@ impl App {
                 self.reopen();
             }
             OnContextMenu => self.menu.borrow().popup(),
+            OnTrayNotificationShow => self.log.write("notification shown"),
             _ => {}
         }
     }
@@ -497,6 +501,11 @@ impl App {
     }
 
     fn tick(&self) {
+        let news =
+            (self.call.borrow_mut().as_mut()).is_some_and(|call| call.loss_is_news(Instant::now()));
+        if news {
+            self.announce(self.text.get().connection_lost_retrying);
+        }
         if self.session.borrow().is_some() {
             self.poll_session();
         } else if self.call.borrow().is_some() {
@@ -525,6 +534,7 @@ impl App {
             self.asking.set(false);
             self.notify(live);
             self.show(Link::Connected);
+            self.log.write("connected");
             let restored = self.call.borrow_mut().as_mut().is_some_and(Call::live);
             if restored {
                 self.announce(self.text.get().reconnected);
@@ -533,6 +543,8 @@ impl App {
     }
     fn finish(&self, ended: Notice) {
         let f = &self.form;
+        self.log
+            .write(&format!("ended after {}: {ended:?}", f.clock.text()));
         self.session.take();
         f.clock.set_text(form::CLOCK_IDLE);
         f.peak.set_text(&fill(self.text.get().peak, PEAK_IDLE));
@@ -544,12 +556,9 @@ impl App {
             None => Next::End(ended),
         };
         match next {
-            Next::Retry { first } => {
+            Next::Retry => {
                 self.notify(Notice::None);
                 self.show(Link::Reconnecting);
-                if first {
-                    self.announce(self.text.get().connection_lost_retrying);
-                }
             }
             Next::End(notice) => {
                 if matches!(notice, Notice::Failed(problem) if problem.code_rejected()) {
@@ -566,7 +575,10 @@ impl App {
     }
     /// Tells a user who is looking at something else.
     fn announce(&self, text: &str) {
-        if !tray::in_front(&self.form.window) {
+        if tray::in_front(&self.form.window) {
+            self.log.write("notification skipped, window in front");
+        } else {
+            self.log.write("notification sent");
             self.tray.announce(text);
         }
     }

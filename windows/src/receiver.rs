@@ -15,9 +15,13 @@ use std::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
     },
+    time::{Duration, Instant},
 };
 
 const CABLE_INPUT: &str = "CABLE Input";
+const PATIENCE: Duration = Duration::from_secs(8);
+/// How soon a stop request is noticed while nothing arrives.
+const POLL: Duration = Duration::from_millis(250);
 
 /// The stream keeps playing after these reports.
 fn fatal(kind: ErrorKind) -> bool {
@@ -28,14 +32,33 @@ fn fatal(kind: ErrorKind) -> bool {
 }
 
 /// A phone that stops on purpose closes TLS properly, which reads as an orderly end.
-fn read_frame(stream: &mut impl Read, frame: &mut [u8; FRAME_BYTES]) -> Result<(), Problem> {
-    let mut used = 0;
+/// Wi-Fi power saving and roaming can pause the sound for seconds, so only `patience` ends it.
+fn read_frame(
+    stream: &mut impl Read,
+    frame: &mut [u8; FRAME_BYTES],
+    stop: &AtomicBool,
+    patience: Duration,
+) -> Result<(), Problem> {
+    let (mut used, mut heard) = (0, Instant::now());
     while used < frame.len() {
+        if stop.load(Ordering::Relaxed) {
+            return Err(Problem::Cancelled);
+        }
         match stream.read(&mut frame[used..]) {
             Ok(0) => return Err(Problem::PhoneStopped),
-            Ok(n) => used += n,
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-            Err(_) => return Err(Problem::ConnectionLost),
+            Ok(n) => {
+                used += n;
+                heard = Instant::now();
+            }
+            Err(e) => match e.kind() {
+                io::ErrorKind::Interrupted => {}
+                io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => {
+                    if heard.elapsed() >= patience {
+                        return Err(Problem::PhoneSilent);
+                    }
+                }
+                _ => return Err(Problem::ConnectionLost),
+            },
         }
     }
     Ok(())
@@ -59,6 +82,7 @@ pub fn receive(
         return Err(Problem::FirstCode.into());
     }
     let mut tls = open(ip, code, &store, &stop)?;
+    tls.sock.set_read_timeout(Some(POLL))?;
     if stop.load(Ordering::Relaxed) {
         return Ok(());
     }
@@ -101,7 +125,7 @@ pub fn receive(
         audio::push(&mut buffer.lock().unwrap(), &samples);
     };
     let mut frame = [0; FRAME_BYTES];
-    read_frame(&mut tls, &mut frame)?;
+    read_frame(&mut tls, &mut frame, &stop, PATIENCE)?;
     if stop.load(Ordering::Relaxed) {
         return Ok(());
     }
@@ -111,7 +135,7 @@ pub fn receive(
         if failed.load(Ordering::Relaxed) {
             return Err(Problem::DeviceLost.into());
         }
-        read_frame(&mut tls, &mut frame)?;
+        read_frame(&mut tls, &mut frame, &stop, PATIENCE)?;
         enqueue(&frame);
     }
     Ok(())
@@ -119,7 +143,6 @@ pub fn receive(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
     #[test]
     fn glitches_do_not_end_the_session() {
         assert!(!fatal(ErrorKind::Xrun));
@@ -127,23 +150,42 @@ mod tests {
     }
     #[test]
     fn orderly_end_differs_from_a_broken_connection() {
-        struct Broken;
-        impl Read for Broken {
+        struct Fails(io::ErrorKind);
+        impl Read for Fails {
             fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
-                Err(io::ErrorKind::UnexpectedEof.into())
+                Err(self.0.into())
+            }
+        }
+        let half = [1; FRAME_BYTES / 2];
+        let read = |mut stream: &mut dyn Read, stop: bool| {
+            let patience = Duration::from_millis(20);
+            read_frame(&mut stream, &mut [0; FRAME_BYTES], &stop.into(), patience)
+        };
+        assert_eq!(read(&mut half.chain(&half[..]), false), Ok(()));
+        assert_eq!(read(&mut &half[..], false), Err(Problem::PhoneStopped));
+        let mut broken = half.chain(Fails(io::ErrorKind::UnexpectedEof));
+        assert_eq!(read(&mut broken, false), Err(Problem::ConnectionLost));
+        let mut silent = half.chain(Fails(io::ErrorKind::TimedOut));
+        assert_eq!(read(&mut silent, false), Err(Problem::PhoneSilent));
+        assert_eq!(read(&mut silent, true), Err(Problem::Cancelled));
+    }
+    #[test]
+    fn a_short_pause_is_not_a_loss() {
+        struct Pauses(u32);
+        impl Read for Pauses {
+            fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+                self.0 += 1;
+                if self.0 % 3 != 0 {
+                    return Err(io::ErrorKind::WouldBlock.into());
+                }
+                let n = out.len().min(700);
+                out[..n].fill(1);
+                Ok(n)
             }
         }
         let mut frame = [0; FRAME_BYTES];
-        let half = [1; FRAME_BYTES / 2];
-        assert_eq!(read_frame(&mut half.chain(&half[..]), &mut frame), Ok(()));
-        assert_eq!(
-            read_frame(&mut &half[..], &mut frame),
-            Err(Problem::PhoneStopped)
-        );
-        assert_eq!(
-            read_frame(&mut half.chain(Broken), &mut frame),
-            Err(Problem::ConnectionLost)
-        );
+        let result = read_frame(&mut Pauses(0), &mut frame, &false.into(), PATIENCE);
+        assert!(result.is_ok() && frame == [1; FRAME_BYTES]);
     }
     #[test]
     #[ignore = "requires local TLS sender and VB-CABLE"]

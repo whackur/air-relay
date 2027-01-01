@@ -177,7 +177,7 @@ impl Text {
             Problem::SavePhone => self.save_phone,
             Problem::NoCable => self.no_cable,
             Problem::DeviceLost => self.device_lost,
-            Problem::ConnectionLost => self.connection_lost,
+            Problem::ConnectionLost | Problem::PhoneSilent => self.connection_lost,
             Problem::PhoneStopped => self.phone_stopped,
             Problem::NoHome => self.no_home,
             Problem::SearchFailed => self.search_failed,

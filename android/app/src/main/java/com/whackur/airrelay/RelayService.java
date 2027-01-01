@@ -14,8 +14,8 @@ import javax.net.ssl.*;
 
 public final class RelayService extends Service implements Microphone.Gain {
     static final String IDLE = "시작을 누르면 PC가 이 휴대폰을 찾습니다.";
-    private static final int NOTIFICATION = 1, TLS_TIMEOUT_MS = 5000, HANDSHAKE_LIMIT_MS = 6000, FRAME_TIMEOUT_MS = 4000,
-            TICK_MS = 1000, RETRY_LIMIT_MS = 120_000, GOODBYE_MS = 500;
+    private static final int NOTIFICATION = 1, TLS_TIMEOUT_MS = 5000, HANDSHAKE_LIMIT_MS = 6000, FRAME_TIMEOUT_MS = 10_000,
+            TICK_MS = 1000, RETRY_LIMIT_MS = 120_000, GOODBYE_MS = 500, LINK_GRACE_TICKS = 3;
     private static final String WAITING_AGAIN = "연결이 끊겼습니다 · 다시 기다리는 중 · 마이크 꺼짐";
     private final Handler ui = new Handler(Looper.getMainLooper());
     private static final String GUIDE = "PC에서 Air Relay를 열면 이 휴대폰을 자동으로 찾습니다.\n코드는 첫 연결이나 PC가 물어볼 때만 입력하세요.";
@@ -23,6 +23,8 @@ public final class RelayService extends Service implements Microphone.Gain {
     private Session current;
     /** Set while an interrupted session may still be continued by the same PC. */
     private long retryUntil;
+    private int missingLink;
+    private String lossReason = "";
     private PowerManager.WakeLock wake;
     volatile int gain = 100;
     volatile boolean muted;
@@ -93,6 +95,7 @@ public final class RelayService extends Service implements Microphone.Gain {
             startForeground(NOTIFICATION, notification());
             wake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AirRelay:session");
             wake.acquire();
+            missingLink = 0;
             current = new Session(link, Wire.code(), false);
             current.start();
         } catch (RuntimeException denied) {
@@ -108,6 +111,7 @@ public final class RelayService extends Service implements Microphone.Gain {
         Session old = current;
         current = null;
         retryUntil = 0;
+        lossReason = "";
         if (old != null) old.cancel(true);
         if (wake != null && wake.isHeld()) wake.release();
         wake = null;
@@ -122,21 +126,26 @@ public final class RelayService extends Service implements Microphone.Gain {
         long now = SystemClock.elapsedRealtime();
         if (current.started != 0) retryUntil = now + RETRY_LIMIT_MS;
         if (now >= retryUntil) { stopSession(message); return; }
+        lossReason = "끊긴 이유 · " + message + "\n";
         current.cancel(false);
         levels.clear();
         setStatus(WAITING_AGAIN);
+        hint = lossReason + GUIDE;
     }
     private void check(WifiLink wifi) {
         long now = SystemClock.elapsedRealtime();
+        // A working stream may outlive a short gap in the system's view of the network.
+        missingLink = current.wifi.matches(wifi) ? 0 : missingLink + 1;
         boolean expired = retryUntil != 0 && now > retryUntil;
         if (current.stopped) {
             if (expired) stopSession("PC와 다시 연결되지 않아 종료했습니다.");
             else if (wifi != null) {
                 // The same code lets a PC continue that has not registered this phone.
+                missingLink = 0;
                 current = new Session(wifi, current.pin, true);
                 current.start();
             }
-        } else if (!current.wifi.matches(wifi)) lost("Wi-Fi 연결이 변경되었습니다.");
+        } else if (missingLink >= (started() == 0 ? 1 : LINK_GRACE_TICKS)) lost("Wi-Fi 연결이 변경되었습니다.");
         else if (now > current.deadline) lost("응답 시간이 초과되었습니다. 다시 시작하세요.");
         else if (expired && current.deadline == Long.MAX_VALUE) stopSession("PC와 다시 연결되지 않아 종료했습니다.");
     }
@@ -225,7 +234,7 @@ public final class RelayService extends Service implements Microphone.Gain {
                 discovery.start();
                 ui.post(() -> {
                     if (current == this && waiting && !socket.isClosed())
-                        hint = (held == null ? "자동 탐색이 제한될 수 있습니다.\n" : "") + GUIDE;
+                        hint = (held == null ? "자동 탐색이 제한될 수 있습니다.\n" : "") + lossReason + GUIDE;
                 });
             }
         }

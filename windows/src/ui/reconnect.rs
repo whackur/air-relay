@@ -9,10 +9,14 @@ use std::{
 /// The phone waits equally long with its microphone off.
 const LIMIT: Duration = Duration::from_secs(120);
 const INTERVAL: Duration = Duration::from_secs(1);
+/// Interruptions shorter than this are not worth a notification.
+const QUIET: Duration = Duration::from_secs(15);
+/// An unstable network must not produce a stream of notifications.
+const COOLDOWN: Duration = Duration::from_secs(600);
 
 #[derive(Debug, PartialEq)]
 pub enum Next {
-    Retry { first: bool },
+    Retry,
     End(Notice),
 }
 
@@ -24,6 +28,8 @@ pub struct Call {
     was_live: bool,
     give_up: Option<Instant>,
     next: Instant,
+    announced: bool,
+    last_announced: Option<Instant>,
 }
 impl Call {
     pub fn new(addr: Ipv4Addr, code: String, now: Instant) -> Self {
@@ -33,6 +39,8 @@ impl Call {
             was_live: false,
             give_up: None,
             next: now,
+            announced: false,
+            last_announced: None,
         }
     }
     pub fn was_live(&self) -> bool {
@@ -50,18 +58,37 @@ impl Call {
             self.addr = found.addresses[i];
         }
     }
-    /// Returns whether this continues an interrupted connection.
+    /// Returns whether to announce the recovery, which only follows an announced loss.
     pub fn live(&mut self) -> bool {
         self.was_live = true;
-        self.give_up.take().is_some()
+        self.give_up = None;
+        std::mem::take(&mut self.announced)
+    }
+    /// Returns once per long interruption whether to announce it.
+    pub fn loss_is_news(&mut self, now: Instant) -> bool {
+        let Some(give_up) = self.give_up else {
+            return false;
+        };
+        let long = now + LIMIT >= give_up + QUIET;
+        let rested = self.last_announced.is_none_or(|t| now >= t + COOLDOWN);
+        if self.announced || !long || !rested {
+            return false;
+        }
+        self.announced = true;
+        self.last_announced = Some(now);
+        true
     }
     pub fn ended(&mut self, why: Notice, now: Instant, registered: bool) -> Next {
         let first = self.give_up.is_none();
         match &why {
             _ if !self.was_live => return Next::End(why),
             Notice::Error(_)
-            | Notice::Failed(Problem::ConnectionLost | Problem::DeviceLost | Problem::NoAnswer) => {
-            }
+            | Notice::Failed(
+                Problem::ConnectionLost
+                | Problem::PhoneSilent
+                | Problem::DeviceLost
+                | Problem::NoAnswer,
+            ) => {}
             // A restarted phone shows a new code, but it was registered with the old one.
             Notice::Failed(problem)
                 if problem.code_rejected() && !first && registered && !self.code.is_empty() =>
@@ -74,7 +101,7 @@ impl Call {
             return Next::End(Notice::ReconnectFailed);
         }
         self.next = now + INTERVAL;
-        Next::Retry { first }
+        Next::Retry
     }
 }
 
@@ -97,13 +124,10 @@ mod tests {
     fn an_interruption_is_retried_until_the_limit() {
         let (mut call, now) = call("");
         assert!(!call.live());
-        assert_eq!(call.ended(LOST, now, true), Next::Retry { first: true });
+        assert_eq!(call.ended(LOST, now, true), Next::Retry);
         assert!(!call.due(now) && call.due(now + INTERVAL));
         let later = now + LIMIT / 2;
-        assert_eq!(
-            call.ended(SILENT, later, true),
-            Next::Retry { first: false }
-        );
+        assert_eq!(call.ended(SILENT, later, true), Next::Retry);
         let end = now + LIMIT;
         assert_eq!(
             call.ended(SILENT, end, true),
@@ -115,9 +139,9 @@ mod tests {
         let (mut call, now) = call("");
         call.live();
         call.ended(LOST, now, true);
-        assert!(call.live());
+        call.live();
         let later = now + LIMIT * 2;
-        assert_eq!(call.ended(LOST, later, true), Next::Retry { first: true });
+        assert_eq!(call.ended(LOST, later, true), Next::Retry);
     }
     #[test]
     fn a_new_address_is_followed_only_when_it_is_clear() {
@@ -138,6 +162,25 @@ mod tests {
         check(&[b], false, b);
     }
     #[test]
+    fn short_or_repeated_interruptions_stay_quiet() {
+        let (mut call, mut now) = call("");
+        call.live();
+        for _ in 0..20 {
+            call.ended(LOST, now, true);
+            assert!(!call.loss_is_news(now + QUIET / 2) && !call.live());
+            now += QUIET;
+        }
+        let mut long = |now: Instant| {
+            call.ended(LOST, now, true);
+            let news = call.loss_is_news(now + QUIET);
+            assert!(!call.loss_is_news(now + QUIET * 2));
+            (news, call.live())
+        };
+        assert_eq!(long(now), (true, true));
+        assert_eq!(long(now + COOLDOWN / 2), (false, false));
+        assert_eq!(long(now + COOLDOWN * 2), (true, true));
+    }
+    #[test]
     fn stopping_on_the_phone_ends_it() {
         let (mut call, now) = call("");
         call.live();
@@ -150,10 +193,7 @@ mod tests {
         call.live();
         call.ended(LOST, now, true);
         let wrong = Notice::Failed(Problem::WrongFormat);
-        assert_eq!(
-            call.ended(wrong.clone(), now, true),
-            Next::Retry { first: false }
-        );
+        assert_eq!(call.ended(wrong.clone(), now, true), Next::Retry);
         assert!(call.code.is_empty());
         assert_eq!(call.ended(wrong.clone(), now, true), Next::End(wrong));
     }
