@@ -1,9 +1,11 @@
 mod app;
 mod form;
 mod guide;
+mod hotkey;
 mod instance;
 mod notice;
 mod options;
+mod reconnect;
 mod session;
 mod settings;
 mod text;
@@ -15,6 +17,7 @@ use app::App;
 use native_windows_gui as nwg;
 use settings::{Settings, TRAY_FLAG};
 use std::rc::Rc;
+use winapi::um::winuser::WM_HOTKEY;
 
 /// nwg reserves raw handler IDs up to 0xFFFF.
 const MESSAGE_HANDLER: usize = 0x10000;
@@ -46,6 +49,8 @@ pub fn run() -> Result<(), nwg::NwgError> {
             receiver.restore_tray_icon();
         } else if msg == show {
             receiver.reopen();
+        } else if msg == WM_HOTKEY {
+            receiver.toggle_mute();
         }
         None
     })?;

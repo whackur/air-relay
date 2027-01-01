@@ -1,5 +1,5 @@
 //! Options stored for the current Windows user.
-use super::text::Language;
+use super::{hotkey::MuteKey, text::Language};
 use std::io;
 use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 
@@ -10,6 +10,7 @@ const OPTIONS: &str = r"Software\Air Relay";
 const CLOSE_TO_TRAY: &str = "CloseToTray";
 const NOISE_REMOVAL: &str = "NoiseRemoval";
 const LANGUAGE: &str = "Language";
+const MUTE_KEY: &str = "MuteKey";
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 /// Task Manager keeps its own switch here; an odd first byte means disabled.
 const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
@@ -27,14 +28,26 @@ impl Settings {
     }
 
     pub fn language(&self) -> Language {
-        self.root
-            .open_subkey(OPTIONS)
-            .and_then(|key| key.get_value::<String, _>(LANGUAGE))
-            .map_or_else(|_| Language::default(), |tag| Language::from_tag(&tag))
+        self.tag(LANGUAGE)
+            .map_or_else(Language::default, |tag| Language::from_tag(&tag))
     }
     pub fn set_language(&self, language: Language) -> io::Result<()> {
+        self.set_tag(LANGUAGE, language.tag())
+    }
+    pub fn mute_key(&self) -> MuteKey {
+        self.tag(MUTE_KEY)
+            .map_or_else(MuteKey::default, |tag| MuteKey::from_tag(&tag))
+    }
+    pub fn set_mute_key(&self, key: MuteKey) -> io::Result<()> {
+        self.set_tag(MUTE_KEY, key.tag())
+    }
+    fn tag(&self, name: &str) -> Option<String> {
+        let key = self.root.open_subkey(OPTIONS).ok()?;
+        key.get_value(name).ok()
+    }
+    fn set_tag(&self, name: &str, tag: &str) -> io::Result<()> {
         let (key, _) = self.root.create_subkey(OPTIONS)?;
-        key.set_value(LANGUAGE, &language.tag())
+        key.set_value(name, &tag)
     }
 
     pub fn close_to_tray(&self) -> bool {
@@ -137,12 +150,15 @@ pub mod tests {
         }
     }
     #[test]
-    fn language_is_remembered() {
+    fn choices_are_remembered() {
         let sandbox = Sandbox::new("language");
         let s = sandbox.settings();
         assert_eq!(s.language(), Language::System);
         s.set_language(Language::Japanese).unwrap();
         assert_eq!(sandbox.settings().language(), Language::Japanese);
+        assert_eq!(s.mute_key(), MuteKey::CtrlAltM);
+        s.set_mute_key(MuteKey::Off).unwrap();
+        assert_eq!(sandbox.settings().mute_key(), MuteKey::Off);
     }
     #[test]
     fn autostart_follows_task_manager_and_the_program_path() {

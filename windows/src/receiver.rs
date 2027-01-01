@@ -10,7 +10,7 @@ use cpal::{
     ErrorKind,
 };
 use std::{
-    io::Read,
+    io::{self, Read},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
@@ -25,6 +25,20 @@ fn fatal(kind: ErrorKind) -> bool {
         kind,
         ErrorKind::Xrun | ErrorKind::RealtimeDenied | ErrorKind::DeviceChanged
     )
+}
+
+/// A phone that stops on purpose closes TLS properly, which reads as an orderly end.
+fn read_frame(stream: &mut impl Read, frame: &mut [u8; FRAME_BYTES]) -> Result<(), Problem> {
+    let mut used = 0;
+    while used < frame.len() {
+        match stream.read(&mut frame[used..]) {
+            Ok(0) => return Err(Problem::PhoneStopped),
+            Ok(n) => used += n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => return Err(Problem::ConnectionLost),
+        }
+    }
+    Ok(())
 }
 
 /// Plays one phone session until `stop` is set or the connection ends. `connected` learns whether
@@ -87,7 +101,7 @@ pub fn receive(
         audio::push(&mut buffer.lock().unwrap(), &samples);
     };
     let mut frame = [0; FRAME_BYTES];
-    tls.read_exact(&mut frame)?;
+    read_frame(&mut tls, &mut frame)?;
     if stop.load(Ordering::Relaxed) {
         return Ok(());
     }
@@ -97,7 +111,7 @@ pub fn receive(
         if failed.load(Ordering::Relaxed) {
             return Err(Problem::DeviceLost.into());
         }
-        tls.read_exact(&mut frame)?;
+        read_frame(&mut tls, &mut frame)?;
         enqueue(&frame);
     }
     Ok(())
@@ -110,6 +124,26 @@ mod tests {
     fn glitches_do_not_end_the_session() {
         assert!(!fatal(ErrorKind::Xrun));
         assert!(fatal(ErrorKind::DeviceNotAvailable) && fatal(ErrorKind::StreamInvalidated));
+    }
+    #[test]
+    fn orderly_end_differs_from_a_broken_connection() {
+        struct Broken;
+        impl Read for Broken {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                Err(io::ErrorKind::UnexpectedEof.into())
+            }
+        }
+        let mut frame = [0; FRAME_BYTES];
+        let half = [1; FRAME_BYTES / 2];
+        assert_eq!(read_frame(&mut half.chain(&half[..]), &mut frame), Ok(()));
+        assert_eq!(
+            read_frame(&mut &half[..], &mut frame),
+            Err(Problem::PhoneStopped)
+        );
+        assert_eq!(
+            read_frame(&mut half.chain(Broken), &mut frame),
+            Err(Problem::ConnectionLost)
+        );
     }
     #[test]
     #[ignore = "requires local TLS sender and VB-CABLE"]

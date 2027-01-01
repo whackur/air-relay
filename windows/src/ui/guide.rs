@@ -16,6 +16,7 @@ pub enum Link {
     Idle,
     Connecting,
     Connected,
+    Reconnecting,
 }
 
 /// Headline and the single next thing to do.
@@ -34,6 +35,7 @@ pub fn guide(
             let ip = target.map(|v| v.to_string()).unwrap_or_default();
             return (fill(t.connected, ip), t.connected_detail);
         }
+        Link::Reconnecting => return (t.reconnecting.into(), t.reconnect_detail),
         Link::Idle => {}
     }
     if manual {
