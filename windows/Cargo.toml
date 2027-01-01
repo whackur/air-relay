@@ -1,7 +1,8 @@
 [package]
 name = "air-relay"
-version = "0.1.2"
+version = "0.1.1"
 edition = "2021"
+license = "MIT"
 
 [dependencies]
 cpal = "0.18"

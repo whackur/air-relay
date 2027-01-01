@@ -12,7 +12,8 @@
         android:dataExtractionRules="@xml/extraction_rules"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <service android:name=".RelayService" android:exported="false" android:foregroundServiceType="microphone" android:stopWithTask="true"/>
-        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>

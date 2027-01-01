@@ -37,6 +37,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        Settings.apply(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -45,9 +46,24 @@ public final class MainActivity extends Activity {
         column.setGravity(Gravity.CENTER);
         column.setBackgroundColor(0xfff3f7fa);
         column.setPadding(dp(24), dp(56), dp(24), dp(56));
+        // In landscape the camera cutout and navigation bar sit at the sides.
+        if (Build.VERSION.SDK_INT >= 30) scroll.setOnApplyWindowInsetsListener((view, insets) -> {
+            Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            column.setPadding(dp(24) + safe.left, dp(16) + safe.top, dp(24) + safe.right, dp(16) + safe.bottom);
+            return insets;
+        });
         scroll.addView(column);
         setContentView(scroll);
-        line("Air Relay", 28, INK);
+        FrameLayout header = new FrameLayout(this);
+        TextView title = line("Air Relay", 28, INK);
+        column.removeView(title);
+        header.addView(title, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+        ImageButton settings = new ImageButton(this, null, android.R.attr.borderlessButtonStyle);
+        settings.setImageResource(R.drawable.ic_settings);
+        settings.setContentDescription("설정");
+        settings.setOnClickListener(v -> Settings.show(this));
+        header.addView(settings, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER_VERTICAL | Gravity.END));
+        column.addView(header, -1, -2);
         status = line(RelayService.IDLE, 16, TEAL);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         timer = line("전송 시간   00:00:00", 15, GREY);
