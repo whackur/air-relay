@@ -40,6 +40,7 @@ jobs:
         run: |
           mkdir -p dist/AirRelay
           cp windows/target/release/air-relay.exe dist/AirRelay/AirRelay.exe
+          cp LICENSE dist/AirRelay/LICENSE.txt
           python windows/notices.py dist/AirRelay/THIRD-PARTY-NOTICES.txt
           cd dist
           7z a "AirRelay-$GITHUB_REF_NAME-windows-x64.zip" AirRelay
