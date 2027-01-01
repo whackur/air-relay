@@ -41,7 +41,7 @@ final class Settings {
     static void apply(Activity activity) { activity.setRequestedOrientation(rotation(activity).orientation); }
 
     static void show(Activity activity) {
-        int pad = Math.round(24 * activity.getResources().getDisplayMetrics().density);
+        int pad = Math.round(Style.dp(activity, 24));
         LinearLayout column = new LinearLayout(activity);
         column.setOrientation(LinearLayout.VERTICAL);
         column.setPadding(pad, pad / 2, pad, 0);
@@ -73,7 +73,7 @@ final class Settings {
         TextView view = new TextView(context);
         view.setText(text);
         view.setTextSize(15);
-        view.setTextColor(0xff495e70);
+        view.setTextColor(Style.GREY);
         return view;
     }
 

@@ -23,7 +23,7 @@ public final class RelayService extends Service implements Microphone.Gain {
     private int missingLink;
     private String lossReason = "";
     private PowerManager.WakeLock wake;
-    volatile int gain = 100;
+    volatile int gain = AudioLevel.DEFAULT_PERCENT;
     volatile boolean muted;
     String status = "", hint = "", address = "";
     final LevelHistory levels = new LevelHistory();

@@ -21,7 +21,6 @@ public final class MainActivity extends Activity {
     private RelayService relay;
     private boolean resumed, pending, bound;
     private long lastFrame = -1, lastSecond = -1, lastMeter;
-    private static final int INK = 0xff10283c, TEAL = 0xff00685e, GREY = 0xff495e70;
     private TextView line(String text, int size, int color) {
         TextView view = new TextView(this);
         view.setText(text);
@@ -33,7 +32,7 @@ public final class MainActivity extends Activity {
         return view;
     }
 
-    private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
+    private int dp(int n) { return Math.round(Style.dp(this, n)); }
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -44,7 +43,7 @@ public final class MainActivity extends Activity {
         column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
         column.setGravity(Gravity.CENTER);
-        column.setBackgroundColor(0xfff3f7fa);
+        column.setBackgroundColor(Style.PAGE);
         column.setPadding(dp(24), dp(56), dp(24), dp(56));
         // In landscape the camera cutout and navigation bar sit at the sides.
         if (Build.VERSION.SDK_INT >= 30) scroll.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -55,7 +54,7 @@ public final class MainActivity extends Activity {
         scroll.addView(column);
         setContentView(scroll);
         FrameLayout header = new FrameLayout(this);
-        TextView title = line("Air Relay", 28, INK);
+        TextView title = line("Air Relay", 28, Style.INK);
         column.removeView(title);
         header.addView(title, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
         ImageButton settings = new ImageButton(this, null, android.R.attr.borderlessButtonStyle);
@@ -64,29 +63,29 @@ public final class MainActivity extends Activity {
         settings.setOnClickListener(v -> Settings.show(this));
         header.addView(settings, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER_VERTICAL | Gravity.END));
         column.addView(header, -1, -2);
-        status = line(getString(R.string.idle), 16, TEAL);
+        status = line(getString(R.string.idle), 16, Style.TEAL);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        timer = line("", 15, GREY);
-        codeTitle = line(getString(R.string.code_title), 15, GREY);
-        code = line("—", 30, TEAL);
+        timer = line("", 15, Style.GREY);
+        codeTitle = line(getString(R.string.code_title), 15, Style.GREY);
+        code = line("—", 30, Style.TEAL);
         code.setLetterSpacing(0.12f);
-        hint = line("", 14, GREY);
-        address = line("", 14, GREY);
+        hint = line("", 14, Style.GREY);
+        address = line("", 14, Style.GREY);
         button = new Button(this);
         button.setText(getString(R.string.start));
         button.setTextSize(19);
         button.setTextColor(Color.WHITE);
-        button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(TEAL));
+        button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Style.TEAL));
         column.addView(button, -1, dp(58));
-        line(getString(R.string.wave), 15, GREY);
+        line(getString(R.string.wave), 15, Style.GREY);
         waveform = new Waveform(this);
         column.addView(waveform, -1, dp(94));
-        meter = line(getString(R.string.peak_idle), 15, GREY);
-        volume = line("", 17, INK);
+        meter = line(getString(R.string.peak_idle), 15, Style.GREY);
+        volume = line("", 17, Style.INK);
         slider = new SeekBar(this);
         slider.setContentDescription(getString(R.string.volume_description));
         slider.setMax(AudioLevel.MAX_PERCENT);
-        slider.setProgress(100);
+        slider.setProgress(AudioLevel.DEFAULT_PERCENT);
         slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar view, int value, boolean user) {
                 if (user && relay != null) controls(value, relay.muted);
@@ -103,11 +102,11 @@ public final class MainActivity extends Activity {
         });
         Button reset = new Button(this);
         reset.setText(getString(R.string.volume_reset));
-        reset.setOnClickListener(v -> { if (relay != null) controls(100, relay.muted); });
+        reset.setOnClickListener(v -> { if (relay != null) controls(AudioLevel.DEFAULT_PERCENT, relay.muted); });
         row.addView(mute, new LinearLayout.LayoutParams(0, -2, 1));
         row.addView(reset, new LinearLayout.LayoutParams(0, -2, 1));
         column.addView(row, -1, -2);
-        line(getString(R.string.background_note), 14, GREY);
+        line(getString(R.string.background_note), 14, Style.GREY);
         button.setEnabled(false);
         button.setOnClickListener(v -> {
             if (!resumed || relay == null) return;
@@ -224,7 +223,7 @@ public final class MainActivity extends Activity {
         lastFrame = levels.frames;
         waveform.show(levels);
         if (start == 0) {
-            meter.setTextColor(GREY);
+            meter.setTextColor(Style.GREY);
             meter.setText(getString(R.string.peak_idle));
         } else if (lastMeter != levels.meterUpdates) {
             lastMeter = levels.meterUpdates;
@@ -232,7 +231,7 @@ public final class MainActivity extends Activity {
             boolean clip = levels.clipping(now);
             String db = peak == 0 ? "−∞" : String.format(Locale.ROOT, "%.1f", 20 * Math.log10(peak / 32768.0));
             meter.setText(getString(clip ? R.string.peak_clipping : R.string.peak, db));
-            meter.setTextColor(clip ? 0xffb3261e : TEAL);
+            meter.setTextColor(clip ? Style.ALERT : Style.TEAL);
         }
     }
 }

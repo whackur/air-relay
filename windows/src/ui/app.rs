@@ -149,7 +149,7 @@ impl App {
             OnButtonClick if handle == f.noise.handle => self.toggle_noise(),
             OnButtonClick if handle == f.mute.handle => self.toggle_mute(),
             OnButtonClick if handle == f.reset.handle => {
-                f.slider.set_pos(form::VOLUME_DEFAULT);
+                f.slider.set_pos(air_relay::audio::DEFAULT_VOLUME_PERCENT);
                 self.apply_volume();
             }
             OnHorizontalScroll if handle == f.slider.handle => self.apply_volume(),

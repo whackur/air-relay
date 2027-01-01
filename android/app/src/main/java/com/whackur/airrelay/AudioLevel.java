@@ -2,7 +2,7 @@ package com.whackur.airrelay;
 
 /** Extrema of one outgoing PCM frame, after gain and saturation. */
 final class AudioLevel {
-    static final int MAX_PERCENT = 200;
+    static final int DEFAULT_PERCENT = 100, MAX_PERCENT = 200;
     int low, high;
     boolean clipped;
 

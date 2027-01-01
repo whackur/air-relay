@@ -1,3 +1,4 @@
+use super::settings::NAME;
 use native_windows_gui as nwg;
 use std::cell::{Cell, RefCell};
 use winapi::um::libloaderapi::GetModuleHandleW;
@@ -57,7 +58,7 @@ impl Tray {
             window,
             icons: [NORMAL, MUTED].map(|id| icon(id, SM_CXSMICON, SM_CYSMICON)),
             muted: Cell::new(false),
-            tip: RefCell::new("Air Relay".into()),
+            tip: RefCell::new(NAME.into()),
             item: RefCell::new(None),
         };
         tray.add();
@@ -93,11 +94,11 @@ impl Tray {
     pub fn announce(&self, text: &str) {
         let flags = nwg::TrayNotificationFlags::QUIET;
         if let Some(item) = self.item.borrow().as_ref() {
-            item.show(text, Some("Air Relay"), Some(flags), None);
+            item.show(text, Some(NAME), Some(flags), None);
         }
     }
     pub fn set_tip(&self, status: &str) {
-        self.tip.replace(format!("Air Relay  ·  {status}"));
+        self.tip.replace(format!("{NAME}  ·  {status}"));
         if let Some(item) = self.item.borrow().as_ref() {
             item.set_tip(&self.tip.borrow());
         }
