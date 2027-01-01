@@ -1,6 +1,6 @@
 //! Finds phones on the LAN over UDP. Answers are candidates, not authenticated devices.
 use crate::Problem;
-use ring::rand::{generate, SystemRandom};
+use aws_lc_rs::rand::{generate, SystemRandom};
 use std::{
     collections::BTreeSet,
     net::{Ipv4Addr, SocketAddr, UdpSocket},
@@ -13,7 +13,7 @@ const LISTEN: Duration = Duration::from_millis(900);
 const POLL: Duration = Duration::from_millis(30);
 const MAX_PHONES: usize = 64;
 
-pub(crate) fn nonce() -> Result<u64, ring::error::Unspecified> {
+pub(crate) fn nonce() -> Result<u64, aws_lc_rs::error::Unspecified> {
     Ok(u64::from_be_bytes(generate(&SystemRandom::new())?.expose()))
 }
 
@@ -22,7 +22,7 @@ struct Probe {
     reply: String,
 }
 impl Probe {
-    fn new() -> Result<Self, ring::error::Unspecified> {
+    fn new() -> Result<Self, aws_lc_rs::error::Unspecified> {
         let nonce = nonce()?;
         Ok(Self {
             request: format!("AIRRELAY/1 DISCOVER {nonce:016x}"),

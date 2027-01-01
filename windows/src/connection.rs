@@ -63,10 +63,8 @@ fn verify(stream: &mut impl Read, v2: bool, code: &str, store: &Memory) -> Resul
 pub(crate) type Tls = rustls::StreamOwned<rustls::ServerConnection, TcpStream>;
 pub(crate) fn open(ip: Ipv4Addr, code: &str, store: &Memory, stop: &AtomicBool) -> ResultBox<Tls> {
     let home = Memory::current()?;
-    // Windows build uses ring until aws-lc-rs 1.18 is available.
-    #[allow(deprecated)]
     let mut cfg = rustls::ServerConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_safe_default_protocol_versions()?
     .with_no_client_auth()

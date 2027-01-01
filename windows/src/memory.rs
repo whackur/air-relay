@@ -54,7 +54,7 @@ impl Memory {
     }
 }
 fn digest(id: &[u8]) -> [u8; 32] {
-    ring::digest::digest(&ring::digest::SHA256, id)
+    aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, id)
         .as_ref()
         .try_into()
         .expect("SHA-256 is 32 bytes")
@@ -99,7 +99,7 @@ pub(crate) mod tests {
         assert!(store.recognizes(&[7; 32]) && !store.recognizes(&[8; 32]));
         assert_eq!(
             fs::read(store.path(PHONE_DIGEST)).unwrap(),
-            ring::digest::digest(&ring::digest::SHA256, &[7; 32]).as_ref()
+            aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, &[7; 32]).as_ref()
         );
     }
 }
