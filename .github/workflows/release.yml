@@ -51,4 +51,4 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" dist/*.zip dist/SHA256SUMS.txt --verify-tag --generate-notes \
             --title "Air Relay $GITHUB_REF_NAME" \
-            --notes "Windows 앱만 포함합니다. Android 앱에는 각 PC의 공개 인증서가 들어가므로 README의 빌드 절차에 따라 직접 빌드해야 합니다."
+            --notes "Windows app only. The Android app embeds the public certificate of your own PC, so build it yourself by following the README."

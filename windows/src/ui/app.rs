@@ -714,14 +714,15 @@ mod tests {
             app.controls.clone(),
         )));
         app.show(Link::Connecting);
-        assert_eq!(f.connect.text(), "연결 끊기");
+        let korean = Language::Korean.text();
+        assert_eq!(f.connect.text(), korean.disconnect);
         let until = Instant::now() + Duration::from_secs(2);
-        while !f.status.text().starts_with("연결 종료") {
+        while !f.status.text().starts_with(&fill(korean.ended, "")) {
             send(OnTimerTick, f.timer.handle);
             assert!(Instant::now() < until);
             std::thread::sleep(Duration::from_millis(5));
         }
-        assert_eq!(f.connect.text(), "마이크 연결");
+        assert_eq!(f.connect.text(), korean.connect);
         assert!(f.connect.enabled());
 
         // An interrupted connection keeps the inputs locked and can be given up.
@@ -734,7 +735,7 @@ mod tests {
         send(OnButtonClick, f.connect.handle);
         assert!(app.link.get() == Link::Idle && app.call.borrow().is_none());
         app.toggle_mute();
-        assert_eq!(f.mute.text(), "음소거 해제");
+        assert_eq!(f.mute.text(), korean.unmute);
         app.toggle_mute();
         app.notify(Notice::Failed(air_relay::Problem::BadAddress));
 

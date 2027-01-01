@@ -13,14 +13,14 @@ final class Settings {
     private static final String ROTATION = "rotation";
 
     private enum Rotation {
-        AUTO("자동 (휴대폰의 회전 설정을 따름)", ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED),
-        PORTRAIT("세로로 고정", ActivityInfo.SCREEN_ORIENTATION_PORTRAIT),
-        LANDSCAPE("가로로 고정", ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+        AUTO(R.string.rotation_auto, ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED),
+        PORTRAIT(R.string.rotation_portrait, ActivityInfo.SCREEN_ORIENTATION_PORTRAIT),
+        LANDSCAPE(R.string.rotation_landscape, ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
 
-        final String label;
+        final int label;
         final int orientation;
 
-        Rotation(String label, int orientation) {
+        Rotation(int label, int orientation) {
             this.label = label;
             this.orientation = orientation;
         }
@@ -45,7 +45,7 @@ final class Settings {
         LinearLayout column = new LinearLayout(activity);
         column.setOrientation(LinearLayout.VERTICAL);
         column.setPadding(pad, pad / 2, pad, 0);
-        column.addView(label(activity, "화면 회전"));
+        column.addView(label(activity, activity.getString(R.string.rotation)));
         RadioGroup group = new RadioGroup(activity);
         Rotation selected = rotation(activity);
         for (Rotation value : Rotation.values()) {
@@ -63,10 +63,10 @@ final class Settings {
             apply(activity);
         });
         column.addView(group);
-        column.addView(label(activity, "앱 버전   " + version(activity)));
+        column.addView(label(activity, activity.getString(R.string.version, version(activity))));
         ScrollView scroll = new ScrollView(activity);
         scroll.addView(column);
-        new AlertDialog.Builder(activity).setTitle("설정").setView(scroll).setPositiveButton("닫기", null).show();
+        new AlertDialog.Builder(activity).setTitle(R.string.settings).setView(scroll).setPositiveButton(R.string.close, null).show();
     }
 
     private static TextView label(Context context, String text) {

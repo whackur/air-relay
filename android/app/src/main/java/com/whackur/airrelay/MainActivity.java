@@ -60,31 +60,31 @@ public final class MainActivity extends Activity {
         header.addView(title, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
         ImageButton settings = new ImageButton(this, null, android.R.attr.borderlessButtonStyle);
         settings.setImageResource(R.drawable.ic_settings);
-        settings.setContentDescription("설정");
+        settings.setContentDescription(getString(R.string.settings));
         settings.setOnClickListener(v -> Settings.show(this));
         header.addView(settings, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER_VERTICAL | Gravity.END));
         column.addView(header, -1, -2);
-        status = line(RelayService.IDLE, 16, TEAL);
+        status = line(getString(R.string.idle), 16, TEAL);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        timer = line("전송 시간   00:00:00", 15, GREY);
-        codeTitle = line("연결 코드", 15, GREY);
+        timer = line("", 15, GREY);
+        codeTitle = line(getString(R.string.code_title), 15, GREY);
         code = line("—", 30, TEAL);
         code.setLetterSpacing(0.12f);
         hint = line("", 14, GREY);
         address = line("", 14, GREY);
         button = new Button(this);
-        button.setText("시작");
+        button.setText(getString(R.string.start));
         button.setTextSize(19);
         button.setTextColor(Color.WHITE);
         button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(TEAL));
         column.addView(button, -1, dp(58));
-        line("전송 파형  ·  48 kHz 모노", 15, GREY);
+        line(getString(R.string.wave), 15, GREY);
         waveform = new Waveform(this);
         column.addView(waveform, -1, dp(94));
-        meter = line("피크 —  ·  연결 후 표시", 15, GREY);
-        volume = line("마이크 전송 음량   100%", 17, INK);
+        meter = line(getString(R.string.peak_idle), 15, GREY);
+        volume = line("", 17, INK);
         slider = new SeekBar(this);
-        slider.setContentDescription("마이크 전송 음량, 0에서 200퍼센트");
+        slider.setContentDescription(getString(R.string.volume_description));
         slider.setMax(AudioLevel.MAX_PERCENT);
         slider.setProgress(100);
         slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -97,21 +97,21 @@ public final class MainActivity extends Activity {
         column.addView(slider, -1, dp(48));
         LinearLayout row = new LinearLayout(this);
         mute = new Button(this);
-        mute.setText("음소거");
+        mute.setText(getString(R.string.mute));
         mute.setOnClickListener(v -> {
             if (relay != null) controls(relay.gain, !relay.muted);
         });
         Button reset = new Button(this);
-        reset.setText("100% 복원");
+        reset.setText(getString(R.string.volume_reset));
         reset.setOnClickListener(v -> { if (relay != null) controls(100, relay.muted); });
         row.addView(mute, new LinearLayout.LayoutParams(0, -2, 1));
         row.addView(reset, new LinearLayout.LayoutParams(0, -2, 1));
         column.addView(row, -1, -2);
-        line("백그라운드와 화면 잠금 중에도 연결이 유지됩니다. 앱이나 알림에서 종료하세요.", 14, GREY);
+        line(getString(R.string.background_note), 14, GREY);
         button.setEnabled(false);
         button.setOnClickListener(v -> {
             if (!resumed || relay == null) return;
-            if (relay.active()) relay.stopSession("종료했습니다.");
+            if (relay.active()) relay.stopSession(getString(R.string.stopped));
             else if (allowed()) relay.begin();
             else {
                 java.util.ArrayList<String> missing = new java.util.ArrayList<>();
@@ -133,7 +133,7 @@ public final class MainActivity extends Activity {
         super.onRequestPermissionsResult(id, permissions, results);
         if (id != 1) return;
         pending = results.length > 0 && allowed();
-        if (!pending && relay != null && !relay.active()) relay.status = "설정에서 마이크와 알림 권한을 허용해 주세요.";
+        if (!pending && relay != null && !relay.active()) relay.status = getString(R.string.allow_permissions);
         resumeStart();
     }
     private void resumeStart() {
@@ -156,7 +156,7 @@ public final class MainActivity extends Activity {
             relay = null;
             button.setEnabled(false);
             code.setText("—");
-            status.setText("서비스 연결이 종료되었습니다.");
+            status.setText(getString(R.string.service_ended));
         }
     };
     @Override protected void onStart() {
@@ -190,8 +190,8 @@ public final class MainActivity extends Activity {
         int gain = relay.gain;
         boolean muted = relay.muted;
         slider.setProgress(gain);
-        volume.setText("마이크 전송 음량   " + gain + "%" + (muted ? "  ·  음소거 중" : ""));
-        mute.setText(muted ? "음소거 해제" : "음소거");
+        volume.setText(getString(muted ? R.string.volume_muted : R.string.volume, gain));
+        mute.setText(muted ? R.string.unmute : R.string.mute);
     }
     private final Runnable refresh = new Runnable() {
         public void run() {
@@ -213,25 +213,25 @@ public final class MainActivity extends Activity {
         codeTitle.setVisibility(waiting);
         code.setVisibility(waiting);
         text(address, relay.address);
-        text(button, relay.active() ? "종료" : "시작");
+        text(button, getString(relay.active() ? R.string.stop : R.string.start));
         long now = SystemClock.elapsedRealtime(), start = relay.started();
         long seconds = start == 0 ? 0 : Math.max(0, now - start) / 1000;
         if (lastSecond != seconds) {
             lastSecond = seconds;
-            timer.setText(String.format(Locale.ROOT, "전송 시간   %02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60));
+            timer.setText(String.format(Locale.ROOT, getString(R.string.timer), seconds / 3600, seconds / 60 % 60, seconds % 60));
         }
         if (lastFrame == levels.frames) return;
         lastFrame = levels.frames;
         waveform.show(levels);
         if (start == 0) {
             meter.setTextColor(GREY);
-            meter.setText("피크 —  ·  연결 후 표시");
+            meter.setText(getString(R.string.peak_idle));
         } else if (lastMeter != levels.meterUpdates) {
             lastMeter = levels.meterUpdates;
             int peak = levels.displayedPeak;
             boolean clip = levels.clipping(now);
             String db = peak == 0 ? "−∞" : String.format(Locale.ROOT, "%.1f", 20 * Math.log10(peak / 32768.0));
-            meter.setText("피크 " + db + " dBFS  ·  " + (clip ? "클리핑 발생" : "클리핑 없음"));
+            meter.setText(getString(clip ? R.string.peak_clipping : R.string.peak, db));
             meter.setTextColor(clip ? 0xffb3261e : TEAL);
         }
     }
