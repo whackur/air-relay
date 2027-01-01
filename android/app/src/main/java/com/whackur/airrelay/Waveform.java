@@ -5,7 +5,7 @@ import android.graphics.*;
 import android.view.View;
 
 final class Waveform extends View {
-    private static final int BACKGROUND = 0xff10283c, AXIS = 0xff486377, SIGNAL = 0xff68e1cd;
+    private static final int AXIS = 0xff486377, SIGNAL = 0xff68e1cd;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private LevelHistory levels;
 
@@ -16,13 +16,13 @@ final class Waveform extends View {
         invalidate();
     }
 
-    private float dp(int n) { return n * getResources().getDisplayMetrics().density; }
+    private float dp(int n) { return Style.dp(getContext(), n); }
 
     @Override protected void onDraw(Canvas canvas) {
         if (levels == null) return;
         int count = levels.lows.length;
         float mid = getHeight() / 2f, step = getWidth() / (float) count;
-        paint.setColor(BACKGROUND);
+        paint.setColor(Style.INK);
         canvas.drawRoundRect(0, 0, getWidth(), getHeight(), dp(12), dp(12), paint);
         paint.setColor(AXIS);
         paint.setStrokeWidth(dp(1));

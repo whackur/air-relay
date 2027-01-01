@@ -17,7 +17,6 @@ const ICON_FONT: &str = "Segoe MDL2 Assets";
 const HEADLINE_SIZE: u32 = 28;
 const GEAR_SIZE: u32 = 20;
 pub const CLOCK_IDLE: &str = "00:00:00";
-pub const VOLUME_DEFAULT: usize = 100;
 const TICK: Duration = Duration::from_millis(40);
 
 pub type Built<T> = Result<T, nwg::NwgError>;
@@ -260,7 +259,7 @@ fn slider(win: &nwg::Window) -> Built<nwg::TrackBar> {
                 | nwg::TrackBarFlags::NO_TICK,
         )
         .range(Some(0..air_relay::audio::MAX_VOLUME_PERCENT))
-        .pos(Some(VOLUME_DEFAULT))
+        .pos(Some(air_relay::audio::DEFAULT_VOLUME_PERCENT))
         .build(&mut v)?;
     Ok(v)
 }

@@ -67,12 +67,12 @@ final class Discovery extends Thread implements java.io.Closeable {
     static DatagramSocket open(int port, Binder network, java.util.function.BooleanSupplier useSystemRoute)
             throws java.io.IOException {
         for (int attempt = 1; ; attempt++) {
-            String stage = "탐색 준비";
+            String stage = "search setup";
             try {
                 // Bind directly without requiring SO_REUSEADDR or sharing the discovery port.
                 DatagramSocket socket = new DatagramSocket(port);
                 try {
-                    stage = "Wi-Fi 지정";
+                    stage = "Wi-Fi binding";
                     if (!useSystemRoute.getAsBoolean()) network.bind(socket);
                     return socket;
                 } catch (java.io.IOException | RuntimeException e) {

@@ -5,7 +5,7 @@ use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 
 /// Passed by the startup entry so that signing in does not open a window.
 pub const TRAY_FLAG: &str = "--tray";
-const NAME: &str = "Air Relay";
+pub const NAME: &str = "Air Relay";
 const OPTIONS: &str = r"Software\Air Relay";
 const CLOSE_TO_TRAY: &str = "CloseToTray";
 const NOISE_REMOVAL: &str = "NoiseRemoval";

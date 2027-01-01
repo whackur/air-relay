@@ -19,6 +19,8 @@ final class Microphone {
         int min = AudioRecord.getMinBufferSize(Wire.RATE, CHANNEL, FORMAT);
         if (min <= 0) throw new IllegalStateException();
         if (stopped.getAsBoolean()) return;
+        // RelayService reports a revoked permission to the user when this throws.
+        //noinspection MissingPermission
         AudioRecord mic = new AudioRecord(MediaRecorder.AudioSource.MIC, Wire.RATE, CHANNEL, FORMAT,
                 Math.max(min, Wire.SAMPLES * 8));
         try {

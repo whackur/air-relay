@@ -43,7 +43,7 @@ final class Wire {
         return authenticate(raw, pem, timeout, false);
     }
 
-    // Android callers only offer ALPN on API 29+.
+    /** Android callers set `offerV2` only on API 29 and later, which added ALPN. */
     static SSLSocket authenticate(Socket raw, InputStream pem, int timeout, boolean offerV2) throws Exception {
         X509Certificate pc = (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(pem);
         pc.checkValidity();
@@ -62,6 +62,7 @@ final class Wire {
             tls.setSoTimeout(timeout);
             if (offerV2) {
                 SSLParameters params = tls.getSSLParameters();
+                //noinspection NewApi
                 params.setApplicationProtocols(new String[]{V2});
                 tls.setSSLParameters(params);
             }

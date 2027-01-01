@@ -3,6 +3,8 @@ name: Release
 on:
   push:
     tags: ['v*']
+  # Builds without publishing.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -24,6 +26,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Check that the tag matches both app versions
+        if: github.ref_type == 'tag'
         run: |
           version="${GITHUB_REF_NAME#v}"
           grep -qxF "version = \"$version\"" windows/Cargo.toml
@@ -46,9 +49,10 @@ jobs:
           7z a "AirRelay-$GITHUB_REF_NAME-windows-x64.zip" AirRelay
           sha256sum "AirRelay-$GITHUB_REF_NAME-windows-x64.zip" > SHA256SUMS.txt
       - name: Publish
+        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" dist/*.zip dist/SHA256SUMS.txt --verify-tag --generate-notes \
             --title "Air Relay $GITHUB_REF_NAME" \
-            --notes "Windows 앱만 포함합니다. Android 앱에는 각 PC의 공개 인증서가 들어가므로 README의 빌드 절차에 따라 직접 빌드해야 합니다."
+            --notes "Windows app only. The Android app embeds the public certificate of your own PC, so build it yourself by following the README."

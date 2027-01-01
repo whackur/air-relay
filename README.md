@@ -1,66 +1,90 @@
+<p align="center"><img src="icon/air-relay.svg" alt="Air Relay icon" width="128"></p>
+
 # Air Relay
 
-Android 휴대폰을 Windows의 Wi-Fi 마이크로 사용합니다. 하나의 저장소에서 두 앱을 독립적으로 빌드합니다. 광고, 로그인, 녹음 파일, 중계 서버가 없습니다.
+**Use an Android phone as a Wi-Fi microphone for Windows. Free and open source under the [MIT License](LICENSE).**
 
-| 폴더 | 역할 | 환경 |
+No price, subscription, ads, account, time limit or relay server. Everyone may use, change and redistribute it, including for commercial work. Nothing is recorded, and sound travels only between your phone and your PC over an encrypted connection. The VB-CABLE driver it plays into is a separate product with its own license.
+
+## Why Air Relay
+
+It does one job with few choices: press **Start** on the phone and **Connect microphone** on the PC. The PC finds the phone by itself, you never enter a port, and a registered phone needs no code the next time.
+
+| | Air Relay | [WO Mic](https://play.google.com/store/apps/details?id=com.wo.voice2) | [AudioRelay](https://play.google.com/store/apps/details?id=com.azefsw.audioconnect) | [AndroidMic](https://github.com/teamclouday/AndroidMic) |
+| --- | --- | --- | --- | --- |
+| Price | Free, nothing to buy | Free with in-app purchases | Free with in-app purchases | Free |
+| Ads in the phone app | None | Yes | Yes, removed by Premium | None mentioned |
+| Microphone time limit | None | None mentioned | Yes, removed by Premium | None mentioned |
+| License | MIT | No open source license listed | No open source license listed | GPL-3.0 |
+| Focus | Wi-Fi microphone for Windows | Microphone for a PC | Microphone and speaker streaming | Wi-Fi and USB, adjustable audio format, Windows, macOS and Linux |
+
+Based on the linked pages as of January 2027. Check them for current terms.
+
+The others may suit you better if you need USB, another operating system or an app ready to install from a store. Air Relay supports only Wi-Fi and Windows, and you [build the Android app once](#build) because it trusts only your own PC.
+
+## Repository
+
+Two apps are built independently.
+
+| Folder | Role | Environment |
 | --- | --- | --- |
-| `android/` | 휴대폰 마이크 송신 | Android Studio / Gradle |
-| `windows/` | PC 수신 및 가상 오디오 출력 | Rust / Cargo / WASAPI |
+| `android/` | Sends the phone microphone | Android Studio / Gradle |
+| `windows/` | Receives on the PC and plays into a virtual audio device | Rust / Cargo / WASAPI |
 
-## 사용
+## Usage
 
-1. PC와 휴대폰을 같은 신뢰할 수 있는 LAN에 연결하고, PC에는 별도 [VB-CABLE](https://vb-audio.com/Cable/) 드라이버를 설치합니다. 드라이버는 이 프로젝트에 포함되지 않습니다. 기본 스피커가 CABLE Input으로 바뀌었다면 실제 스피커로 복구합니다.
-2. 휴대폰에서 Air Relay를 열고 마이크와 알림을 허용한 다음 시작합니다. 앱을 전환하거나 화면을 잠가도 서비스가 세션을 유지합니다. 전송을 끝내려면 앱 또는 알림에서 종료하세요. 전송 중에 연결이 끊기면 마이크를 끄고 최대 2분 동안 PC를 기다리므로 다시 시작할 필요가 없습니다. 앱을 강제 종료했거나 2분이 지나면 다시 시작하세요.
-3. PC에서 `AirRelay.exe`를 실행하면 휴대폰을 자동으로 찾아 주소를 채웁니다. 찾은 뒤에는 화면 안내대로 **마이크 연결**을 누르세요. 포트 번호는 어디에도 입력하지 않습니다.
-   - 처음 연결할 때만 휴대폰 화면의 6자리 코드를 입력합니다. 양쪽 모두 새 버전이고 Android 10 이상이면 휴대폰이 등록되어 다음부터 코드 칸이 나타나지 않습니다.
-   - 다른 휴대폰을 연결하려면 **코드 입력**을 누릅니다. **등록 해제**는 기억한 휴대폰과 최근 주소를 지웁니다.
-   - 자동으로 찾지 못하면 **직접 입력**을 누르고 휴대폰 화면의 주소만 넣습니다.
-   - "휴대폰이 아직 응답하지 않습니다"가 보이면 표시된 주소는 마지막에 성공한 주소이며 현재 연결을 보장하지 않습니다.
-4. Hermes Web 등에서 마이크로 **Air Relay**를 선택합니다. 새 PC에서는 Windows 소리 설정에서 녹음 장치 **CABLE Output**의 이름을 **Air Relay**로 변경하세요. PC 앱은 **CABLE Input**으로만 재생합니다. 다른 앱에서 이 장치로 재생하는 소리도 입력에 합쳐질 수 있습니다.
+1. Connect the PC and the phone to the same trusted LAN, and install the separate [VB-CABLE](https://vb-audio.com/Cable/) driver on the PC. The driver is not part of this project. If the default speaker changed to CABLE Input, set it back to your real speaker.
+2. Open Air Relay on the phone, allow the microphone and notifications, and press **Start**. The service keeps the session while you switch apps or lock the screen. To finish, press **Stop** in the app or the notification. If the connection drops while sending, the phone turns the microphone off and waits up to two minutes for the PC, so you do not need to start again. Start again if you force-stopped the app or the two minutes have passed.
+3. Run `AirRelay.exe` on the PC. It finds the phone and fills in the address. Then follow the on-screen guide and press **Connect microphone**. You never enter a port number.
+   - Enter the 6-digit code shown on the phone for the first connection only. If both apps are current and the phone runs Android 10 or later, the phone is registered and the code field no longer appears.
+   - To connect a different phone, press **Enter code**. **Unregister** clears the remembered phone and the recent address.
+   - If the phone is not found automatically, press **Type address** and enter only the address shown on the phone.
+   - When "The phone is not responding yet" appears, the address shown is the last one that worked and does not guarantee a connection now.
+4. Choose **Air Relay** as the microphone in your browser or call app. On a new PC, rename the recording device **CABLE Output** to **Air Relay** in the Windows sound settings. The PC app plays only into **CABLE Input**. Sound that other apps play into this device can be mixed into the input.
 
-휴대폰 앱 오른쪽 위 톱니바퀴를 누르면 화면 회전을 자동, 세로 고정, 가로 고정 중에서 고를 수 있고 바로 적용됩니다. 자동은 휴대폰의 회전 설정을 따릅니다. 화면을 돌려도 전송은 끊기지 않습니다.
+The gear button at the top right of the phone app opens the settings. Screen rotation can be automatic, locked to portrait or locked to landscape, and the change applies immediately. Automatic follows the rotation setting of the phone. Rotating the screen does not end the session. The phone app is shown in Korean when the phone language is Korean and in English otherwise.
 
-PC 앱의 최소화 버튼을 누르면 창이 작업 표시줄에서 사라지고 우하단 트레이 아이콘으로 남습니다. 연결은 그대로 유지됩니다. 아이콘을 클릭하면 창이 다시 열리고, 우클릭 메뉴에서 열기와 종료를 고를 수 있습니다. 창의 X 버튼은 앱을 종료합니다. 오른쪽 위 톱니바퀴를 누르면 설정 창이 열립니다. 언어(시스템 설정, 한국어, English, 日本語, 简体中文), 음소거 단축키, Windows 시작 시 자동 실행, 창을 닫으면 트레이로 숨기기를 바꿀 수 있고 바로 적용됩니다. 자동 실행하면 창 없이 트레이에서 시작합니다. 숨겨진 상태에서 앱을 다시 실행하면 기존 창이 열립니다. 아이콘이 보이지 않으면 트레이의 `^`를 눌러 숨겨진 아이콘에서 찾으세요.
+Minimizing the PC app removes the window from the taskbar and leaves a tray icon at the bottom right. The connection stays on. Click the icon to reopen the window, or right-click it to open or quit. The X button of the window quits the app. The gear button at the top right opens the settings: language (system default, Korean, English, Japanese, Simplified Chinese), mute key, start with Windows, and hide to tray when closed. Changes apply immediately. When started with Windows, the app begins in the tray without a window. Launching the app again while it is hidden reopens the existing window. If you cannot see the icon, press `^` in the tray to look among the hidden icons.
 
-전송 중에 연결이 끊기면 PC 앱은 최대 2분 동안 자동으로 다시 연결합니다. 휴대폰에서 종료를 누르면 다시 연결하지 않습니다. Air Relay 창이 맨 앞에 없을 때는 15초 넘게 끊긴 경우와 그 복구, 종료만 Windows 알림으로 알리고, 불안정한 네트워크에서는 끊김을 10분에 한 번까지만 알립니다. 끊긴 시각과 이유는 `%USERPROFILE%/.air-relay/connection.log`에 남으며 주소, 코드, 소리는 기록하지 않습니다.
+If the connection drops while sending, the PC app keeps reconnecting for up to two minutes. It does not reconnect after you press Stop on the phone. While the Air Relay window is not in front, Windows notifications report only interruptions longer than 15 seconds, recovery from them, and the end of the session. On an unstable network, interruptions are reported at most once every 10 minutes. The time and reason of each interruption are written to `%USERPROFILE%/.air-relay/connection.log`. Addresses, codes and sound are never recorded.
 
-음소거 단축키는 다른 앱을 쓰는 중에도 동작하며 기본값은 Ctrl+Alt+M입니다. 설정에서 Pause나 Scroll Lock으로 바꾸거나 끌 수 있습니다. 음소거 중에는 트레이 아이콘이 빨간색으로 바뀝니다.
+The mute key works while you use other apps and defaults to Ctrl+Alt+M. In the settings you can change it to Pause or Scroll Lock, or turn it off. The tray icon turns red while muted.
 
-## 빌드
+## Build
 
-Windows에서 OpenSSL을 PATH에 두고 PowerShell에서 `./setup.ps1`을 실행하세요. 개인키는 `%USERPROFILE%/.air-relay/` 밖으로 내보내지 않습니다. 공개 인증서만 루트 `pc-cert.pem`에 복사합니다. 다른 PC로 옮겨 새 인증서를 만들면 Android 앱도 다시 빌드해야 합니다.
+On Windows, put OpenSSL on PATH and run `./setup.ps1` in PowerShell. The private key never leaves `%USERPROFILE%/.air-relay/`. Only the public certificate is copied to `pc-cert.pem` in the repository root. If you move to another PC and create a new certificate, rebuild the Android app as well.
 
-- Windows: `cd windows`, `cargo test --locked`, `cargo build --release --locked`. 실행 파일은 `target/release/air-relay.exe`입니다.
-- Android: `android/`를 Android Studio에서 엽니다. APK에는 이 PC의 공개 인증서가 포함됩니다.
+- Windows: `cd windows`, `cargo test --locked`, `cargo build --release --locked`. The executable is `target/release/air-relay.exe`.
+- Android: open `android/` in Android Studio. The APK contains the public certificate of this PC.
 
-## 릴리즈
+## Releases
 
-두 앱의 버전을 맞춘 커밋에 `v0.1.1` 형식의 태그를 푸시하면 GitHub Actions가 테스트와 빌드를 거쳐 릴리즈를 게시합니다. 릴리즈에는 Windows 실행 파일과 오픈 소스 라이선스 고지만 들어갑니다. Android 앱에는 연결할 PC의 공개 인증서가 포함되므로 릴리즈의 실행 파일을 쓰더라도 `setup.ps1`로 인증서를 만들고 APK를 직접 빌드해야 합니다.
+Push a tag such as `v0.1.1` on a commit where both apps have that version. GitHub Actions then tests, builds and publishes the release. A release contains only the Windows executable and the license notices. The Android app embeds the public certificate of the PC it connects to, so even when you use the released executable you need to create a certificate with `setup.ps1` and build the APK yourself.
 
-## 아이콘
+## Icons
 
-아이콘 원본은 `icon/`의 SVG입니다. 바꾼 뒤 `uv run --no-project --with resvg-py --with pillow python icon/build.py`로 `windows/`의 `.ico` 파일을 다시 만들고, Android는 `res/drawable/ic_launcher_*.xml`을 같은 모양으로 고칩니다.
+The icon sources are the SVG files in `icon/`. After changing them, run `uv run --no-project --with resvg-py --with pillow python icon/build.py` to rebuild the `.ico` files in `windows/`, and edit `res/drawable/ic_launcher_*.xml` on Android to match.
 
-## 음량과 파형
+## Volume and waveform
 
-처음에는 양쪽 모두 100%로 두고 평소 목소리로 말합니다. 휴대폰은 송신 음량, PC는 가상 마이크로 보내는 음량을 조절하므로 두 배율이 곱해집니다. 휴대폰에서 이미 소리가 깨지면 PC에서 줄여도 복원되지 않습니다. 휴대폰 음량부터 낮추세요. 전송 자체를 끝내려면 음소거가 아닌 종료를 누릅니다.
+Start with both sides at 100% and speak in your normal voice. The phone controls the volume it sends and the PC controls the volume it passes to the virtual microphone, so the two factors multiply. Sound that is already distorted on the phone cannot be restored by lowering the PC volume. Lower the phone volume first. To end sending altogether, press Stop rather than Mute.
 
-**노이즈 제거**를 켜면 PC가 받은 소리에서 키보드나 선풍기 같은 주변 소리를 줄입니다. 연결 중에도 켜고 끌 수 있고 약 10 ms가 더 걸립니다. 옆 사람 목소리는 잘 지우지 못합니다. 브라우저나 통화 앱의 잡음 제거와 함께 쓰면 목소리가 뭉개질 수 있으니 한쪽만 켜세요. RNNoise를 옮긴 [nnnoiseless](https://github.com/jneem/nnnoiseless)(BSD-3-Clause)를 사용하므로 실행 파일을 배포할 때는 해당 라이선스 고지를 함께 넣어야 합니다.
+**Noise removal** makes the PC reduce background sounds such as keyboards and fans. You can switch it during a connection, and it adds about 10 ms. It does not remove the voices of people nearby very well. Combined with the noise suppression of a browser or call app it can muffle your voice, so turn on only one of them. It uses [nnnoiseless](https://github.com/jneem/nnnoiseless) (BSD-3-Clause), a port of RNNoise, so include its license notice when you distribute the executable.
 
-## 통합 테스트
+## Integration tests
 
-VB-CABLE을 사용하는 다른 프로그램의 녹음과 통화를 먼저 중지하세요. 루트에서 `uv run --no-project --with numpy --with sounddevice python tests/cable.py`를 실행합니다. JVM에서 Android 송신 코드를 사용해 950 Hz 시험음을 로컬 TLS로 보내고 Rust 수신기와 실제 CABLE Output을 거친 양쪽 채널을 검사합니다. 실기기의 Wi-Fi나 마이크 권한을 검증하는 테스트는 아닙니다.
+First stop recordings and calls in other programs that use VB-CABLE. Run `uv run --no-project --with numpy --with sounddevice python tests/cable.py` from the repository root. It uses the Android sending code on the JVM to send a 950 Hz tone over local TLS, and checks both channels after they pass through the Rust receiver and the real CABLE Output. It does not verify Wi-Fi or microphone permissions on a real phone.
 
-`python tests/pair.py`는 가상 마이크를 사용하지 않고 JVM 송신기와 Rust 수신기를 로컬로 연결해 새 코드로 바뀐 두 번째 세션에서 기기 등록을 재사용하는지 확인합니다.
+`python tests/pair.py` does not use the virtual microphone. It connects the JVM sender to the Rust receiver locally and checks that a second session with a new code reuses the device registration.
 
-## 연결 규약
+## Protocol
 
-TLS ALPN `airrelay/2` 협상 시 `WM02`, 6자리 코드, 설치별 난수 32바이트, PCM 순으로 보냅니다. 식별값은 암호화된 연결 안에서만 전달하며 PC는 해시만 기억합니다. 구버전과 연결할 때는 다음 형식을 사용합니다.
+When TLS ALPN negotiates `airrelay/2`, the phone sends `WM02`, the 6-digit code, 32 random bytes unique to the installation, and then PCM. The identifier travels only inside the encrypted connection and the PC remembers only its hash. Connections with older versions use the format below.
 
-자동 탐색은 UDP 49383에서 `AIRRELAY/1 DISCOVER `와 16자리 소문자 16진수 요청값을 보내고 `AIRRELAY/1 READY `와 같은 요청값을 받습니다. 코드는 탐색 패킷에 넣지 않습니다. 탐색은 주소 후보만 찾을 뿐 기기를 인증하지 않습니다. 브로드캐스트가 제한된 환경에서는 수동 연결을 사용합니다.
+For automatic discovery, the PC sends `AIRRELAY/1 DISCOVER ` followed by a 16-digit lowercase hexadecimal request value over UDP 49383, and receives `AIRRELAY/1 READY ` followed by the same value. Discovery packets never contain the code. Discovery only finds candidate addresses and does not authenticate a device. Connect manually where broadcasts are restricted.
 
-PC가 휴대폰 TCP 49382로 접속하지만 TLS 서버는 PC입니다. 휴대폰이 PC 인증서를 검사합니다. TLS 안에서 송신기는 `WM01`, 여섯 자리 ASCII 코드, 48 kHz 모노 PCM16 LE를 순서대로 보냅니다. PC가 코드를 확인한 뒤 20 ms 단위로 읽어 스테레오로 복제합니다. PC의 재생 대기열이 120 ms를 초과하면 오래된 샘플을 버립니다. 휴대폰은 사용자가 종료하거나 마이크를 쓸 수 없을 때만 TLS `close_notify`를 보냅니다. PC는 이 신호 없이 끊기면 다시 연결합니다. 코드는 기기 식별 보조 수단이며 클라이언트 인증서를 대체하는 강한 인증은 아닙니다. 인터넷에 포트를 열지 마세요.
+The PC connects to TCP 49382 on the phone, but the PC is the TLS server. The phone verifies the PC certificate. Inside TLS, the sender sends `WM01`, a six-digit ASCII code and 48 kHz mono PCM16 LE in that order. After checking the code, the PC reads 20 ms at a time and duplicates it to stereo. When the PC playback queue exceeds 120 ms, old samples are dropped. The phone sends TLS `close_notify` only when the user stops or the microphone is unavailable. Without that signal the PC reconnects. The code helps identify a device and is not strong authentication that replaces a client certificate. Do not open these ports to the internet.
 
-## 라이선스
+## License
 
 [MIT](LICENSE)

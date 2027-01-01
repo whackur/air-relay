@@ -8,6 +8,7 @@ use std::{
 };
 
 pub const SAMPLE_RATE: u32 = 48_000;
+pub const DEFAULT_VOLUME_PERCENT: usize = 100;
 pub const MAX_VOLUME_PERCENT: usize = 200;
 /// One 20 ms network frame of mono samples.
 const FRAME_SAMPLES: usize = SAMPLE_RATE as usize / 50;
@@ -45,7 +46,7 @@ pub struct Controls {
 impl Default for Controls {
     fn default() -> Self {
         Self {
-            percent: 100.into(),
+            percent: DEFAULT_VOLUME_PERCENT.into(),
             muted: false.into(),
             denoise: false.into(),
         }

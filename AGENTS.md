@@ -1,7 +1,11 @@
-# Air Relay 작업 규칙
+# Air Relay working rules
 
-## 버전
+## Language
 
-- 버전을 올릴 때는 따로 지시받지 않는 한 patch만 올린다(예: `0.1.0` → `0.1.1`). minor와 major는 명시적으로 요청받았을 때만 올린다.
-- 표시 버전은 Android `android/app/build.gradle`의 `versionName`과 Windows `windows/Cargo.toml`의 `version`이다.
-- Android `versionCode`는 표시 버전과 상관없이 배포할 때마다 1씩 올리고 절대 낮추지 않는다. 낮아지면 기존 앱 위에 덮어 설치할 수 없다.
+- Write documentation, comments, commits and release notes in English. Other languages belong only in translations: `android/app/src/main/res/values-*/` and `windows/src/ui/text.rs`.
+
+## Versions
+
+- Raise only the patch version unless told otherwise (for example `0.1.0` → `0.1.1`). Raise minor or major only on explicit request.
+- The displayed version is `versionName` in `android/app/build.gradle` and `version` in `windows/Cargo.toml`.
+- Raise the Android `versionCode` by 1 for every distribution regardless of the displayed version, and never lower it. A lower value cannot be installed over the existing app.
